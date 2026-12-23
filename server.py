@@ -38,13 +38,49 @@ LIST_STEPS = (
     "推送对应专区",
     "回传各专区链接",
 )
-DEMO_USERS = (
-    ("wangqian", "123456", "王倩", "运营-王倩"),
-    ("lina", "123456", "李娜", "运营-李娜"),
-    ("zhaolei", "123456", "赵磊", "运营-赵磊"),
-)
+NUMBER_RE = re.compile(r"^\d+(?:\.\d+)?$")
+DATETIME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2})?$")
 
 _lock = threading.RLock()
+
+
+def load_zones() -> dict:
+    return json.loads((ROOT / "zones.json").read_text(encoding="utf-8"))
+
+
+def zone_names() -> set[str]:
+    return {item["name"] for item in load_zones()["zones"]}
+
+
+def require_number(value: str, label: str, required: bool = False) -> str:
+    text = str(value or "").strip()
+    if not text:
+        if required:
+            raise ValueError(f"{label}只能填写数字")
+        return ""
+    if not NUMBER_RE.match(text):
+        raise ValueError(f"{label}只能填写数字")
+    return text
+
+
+def require_datetime(value: str, label: str, required: bool = False) -> str:
+    text = str(value or "").strip().replace("T", " ")
+    if not text:
+        if required:
+            raise ValueError(f"{label}请选择日期和时间")
+        return ""
+    if not DATETIME_RE.match(text):
+        raise ValueError(f"{label}格式应为年-月-日 时:分，或仅保留原来的日期")
+    return text
+
+
+def require_zone(value: str, previous: str = "") -> str:
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    if text in zone_names() or (previous and text == previous):
+        return text
+    raise ValueError("专区请从清单中选择")
 
 
 def now_dt() -> datetime:
@@ -190,8 +226,6 @@ def init_db() -> None:
                 );
                 """
             )
-            if conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
-                seed(conn)
             conn.commit()
         finally:
             conn.close()
@@ -225,192 +259,6 @@ def next_issue_id(conn: sqlite3.Connection) -> str:
             n = int(tail) + 1
     return f"WT-{n:03d}"
 
-
-def seed(conn: sqlite3.Connection) -> None:
-    for account, password, name, label in DEMO_USERS:
-        salt, digest = hash_password(password)
-        conn.execute(
-            "INSERT INTO users(account, salt, password_hash, name, label) VALUES (?,?,?,?,?)",
-            (account, salt, digest, name, label),
-        )
-
-    demands = [
-        {
-            "id": "XQ20261223001",
-            "time": "2026-12-23 09:12",
-            "zone": "中煤专区",
-            "unit": "某能源公司 / 山西太原",
-            "getter": "运营-王倩",
-            "owner": "运营-王倩",
-            "last_by": "运营-王倩",
-            "real": "真实需求",
-            "budget": "12000",
-            "goods": "A4复印纸 70g",
-            "qty": "200箱",
-            "type": "增参单个",
-            "urgency": "普通",
-            "due": "2026-12-26",
-            "status": "报价中",
-            "category": "办公用品",
-            "feedback": "已向需求方反馈两家有货报价，京东含税价较低。",
-            "quotes": [
-                ("得力", "有货", "86.00", "2026-12-30", "3天", 0, 0, "", "", "2026-12-23 11:05"),
-                ("京东", "有货", "84.50", "2026-12-29", "2天", 0, 1, "", "", "2026-12-23 11:20"),
-                ("苏宁", "无货", "", "", "", 0, 0, "", "", "2026-12-23 11:40"),
-            ],
-        },
-        {
-            "id": "XQ20261222008",
-            "time": "2026-12-22 15:40",
-            "zone": "福利专区",
-            "unit": "某集团工会 / 浙江杭州",
-            "getter": "运营-李娜",
-            "owner": "运营-李娜",
-            "last_by": "运营-李娜",
-            "real": "真实需求",
-            "budget": "8600",
-            "goods": "同款保温杯",
-            "qty": "100个",
-            "type": "同参议价",
-            "urgency": "紧急",
-            "due": "2026-12-24",
-            "status": "已选定",
-            "category": "日用百货",
-            "origin": "晨光",
-            "before_price": "72.00",
-            "after_price": "66.50",
-            "feedback": "同参比价后得力报价66.50，较原价72.00下降。",
-            "selected": "得力",
-            "quotes": [
-                ("原供应商-晨光", "有货", "68.00", "2026-12-28", "4天", 0, 0, "72.00", "68.00", "2026-12-22 17:10"),
-                ("得力", "有货", "66.50", "2026-12-27", "3天", 1, 1, "", "", "2026-12-22 17:25"),
-            ],
-        },
-        {
-            "id": "XQ20261221003",
-            "time": "2026-12-21 11:05",
-            "zone": "中煤专区",
-            "unit": "某矿区 / 内蒙古鄂尔多斯",
-            "getter": "运营-王倩",
-            "owner": "运营-王倩",
-            "last_by": "运营-王倩",
-            "real": "真实需求",
-            "budget": "45000",
-            "goods": "劳保清单（手套、安全帽、反光背心）",
-            "qty": "1批",
-            "type": "增参清单",
-            "urgency": "普通",
-            "due": "2026-12-28",
-            "status": "已下单",
-            "category": "劳保用品",
-            "feedback": "清单按整单报价，已选定震坤行。",
-            "selected": "震坤行",
-            "deal": "42600",
-            "order_time": "2026-12-22 16:20",
-            "list_steps": "[1,1,1,0,0,0]",
-            "quotes": [
-                ("震坤行", "有货", "42800", "2026-12-31", "5天", 1, 1, "", "", "2026-12-21 16:40"),
-                ("西域", "有货", "44100", "2026-12-30", "6天", 0, 0, "", "", "2026-12-21 17:05"),
-            ],
-            "attachment": ("劳保清单.csv", "品名,规格,数量,单位\n手套,均码,200,双\n安全帽,白色,80,顶\n反光背心,均码,120,件\n"),
-        },
-        {
-            "id": "XQ20261218012",
-            "time": "2026-12-18 10:22",
-            "zone": "本地专区",
-            "unit": "某医院 / 江苏南京",
-            "getter": "运营-赵磊",
-            "owner": "运营-赵磊",
-            "last_by": "运营-赵磊",
-            "real": "真实需求",
-            "budget": "3200",
-            "goods": "定制科室标识牌",
-            "qty": "40块",
-            "type": "本地供应商增品",
-            "urgency": "普通",
-            "due": "2026-12-25",
-            "status": "已完成",
-            "category": "标识标牌",
-            "feedback": "本地供应商已报价并完成下单。",
-            "selected": "南京某某标牌厂",
-            "deal": "78.00",
-            "order_time": "2026-12-19 14:10",
-            "list_steps": "[1,1,1,1,1,1]",
-            "links": "中煤专区、福利专区链接已回传",
-            "local": {
-                "sup": "南京某某标牌厂",
-                "etype": "本地供应商",
-                "brand": "定制 / 30×20cm",
-                "market": "90.00",
-                "sale": "78.00",
-                "check": "80.00",
-                "ordered": "是",
-            },
-            "quotes": [],
-        },
-    ]
-    for d in demands:
-        conn.execute(
-            """INSERT INTO demands(
-                id,time,zone,unit,getter,owner,last_by,real,budget,goods,qty,type,urgency,due,status,category,
-                origin,before_price,after_price,feedback,selected,deal,order_time,list_steps,links,local_json
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (
-                d["id"], d["time"], d["zone"], d["unit"], d["getter"], d["owner"], d["last_by"], d["real"],
-                d["budget"], d["goods"], d["qty"], d["type"], d["urgency"], d["due"], d["status"], d["category"],
-                d.get("origin", ""), d.get("before_price", ""), d.get("after_price", ""), d.get("feedback", ""),
-                d.get("selected", ""), d.get("deal", ""), d.get("order_time", ""), d.get("list_steps", "[0,0,0,0,0,0]"),
-                d.get("links", ""), json.dumps(d["local"], ensure_ascii=False) if d.get("local") else "",
-            ),
-        )
-        for q in d.get("quotes", []):
-            conn.execute(
-                """INSERT INTO quotes(demand_id,sup,stock,price,valid,lead,chosen,push,before_price,after_price,created_at,created_by)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
-                (d["id"], q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8], q[9], d["owner"]),
-            )
-        add_log(conn, "demand", d["id"], d["owner"], "登记需求")
-        if d.get("attachment"):
-            name, content = d["attachment"]
-            folder = ATTACH_DIR / d["id"]
-            folder.mkdir(parents=True, exist_ok=True)
-            stored = "demo-" + name
-            path = folder / stored
-            data = content.encode("utf-8")
-            path.write_bytes(data)
-            rel = str(path.relative_to(ROOT))
-            conn.execute(
-                """INSERT INTO attachments(demand_id,filename,stored_name,storage_path,size,uploaded_by,uploaded_at)
-                   VALUES (?,?,?,?,?,?,?)""",
-                (d["id"], name, stored, rel, len(data), d["owner"], d["time"]),
-            )
-            add_log(conn, "demand", d["id"], d["owner"], "上传清单附件 " + name)
-
-    abnormals = [
-        ("DD20261220031", "2026-12-20", "中煤专区", "某能源公司", "得力", "物流延迟", "承诺3日达，实际第6日仍未签收。", "采购联系人 张*", "协调物流补发并跟进签收", "处理中", "否", "", "运营-王倩"),
-        ("DD20261216009", "2026-12-16", "福利专区", "某集团工会", "京东", "商品质量", "到货商品破损，采购人要求换货。", "采购联系人 刘*", "供应商补发，原件退回", "已闭环", "否", "2026-12-19", "运营-李娜"),
-        ("DD20261212004", "2026-12-12", "中煤专区", "某矿区", "苏宁", "错发漏发", "订单少发2件，多次沟通未解决。", "采购联系人 周*", "升级至供应商对接人继续跟进", "已升级", "是", "", "运营-赵磊"),
-    ]
-    for a in abnormals:
-        conn.execute(
-            """INSERT INTO abnormals(id,date,zone,buyer,sup,cat,detail,contact,plan,status,up,done,owner,last_by)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (*a, a[-1]),
-        )
-        add_log(conn, "abnormal", a[0], a[-1], "登记异常订单")
-
-    issues = [
-        ("WT-001", "得力", "DD20261220031", "同一商品连续出现发货延迟。", "要求供应商给出发货时效承诺并按周核对。", "3个工作日内回复，承诺次日发货", "是", "整改中", "运营-王倩"),
-        ("WT-002", "京东", "DD20261216009", "包装防护不足导致破损。", "更换外包装并抽查到货。", "5个工作日内完成包装整改", "否", "已完成", "运营-李娜"),
-        ("WT-003", "苏宁", "", "合同签署进度滞后，影响上架。", "跟进合同签署节点。", "本周内完成签署", "否", "整改中", "运营-赵磊"),
-    ]
-    for it in issues:
-        conn.execute(
-            """INSERT INTO issues(id,sup,order_id,detail,plan,sla,repeat,status,owner,last_by)
-               VALUES (?,?,?,?,?,?,?,?,?,?)""",
-            (*it, it[-1]),
-        )
-        add_log(conn, "issue", it[0], it[-1], "登记电商问题点")
 
 
 def row_user(row: sqlite3.Row | None) -> dict | None:
@@ -723,6 +571,8 @@ class Handler(BaseHTTPRequestHandler):
         if not user:
             return
 
+        if path == "/api/zones" and method == "GET":
+            return self.send_json({"ok": True, "zones": [z["name"] for z in load_zones()["zones"]]})
         if path == "/api/bootstrap" and method == "GET":
             return self.api_bootstrap(conn, user)
         if path == "/api/demands" and method == "POST":
@@ -842,20 +692,21 @@ class Handler(BaseHTTPRequestHandler):
         goods = str(data.get("goods") or "").strip()
         if not goods:
             raise ValueError("请填写商品或清单")
+        previous = str(data.get("_previous_zone") or "")
         return {
             "type": typ,
-            "zone": str(data.get("zone") or "").strip(),
+            "zone": require_zone(data.get("zone"), previous),
             "category": str(data.get("category") or "").strip(),
             "goods": goods,
-            "qty": str(data.get("qty") or "").strip(),
-            "budget": str(data.get("budget") or "").strip(),
-            "due": str(data.get("due") or "").strip(),
+            "qty": require_number(data.get("qty"), "数量"),
+            "budget": require_number(data.get("budget"), "客户预算"),
+            "due": require_datetime(data.get("due"), "交期"),
             "unit": str(data.get("unit") or "").strip(),
             "real": str(data.get("real") or "真实需求").strip() or "真实需求",
             "urgency": str(data.get("urgency") or "普通").strip() or "普通",
             "origin": str(data.get("origin") or "").strip(),
-            "before": str(data.get("before") or "").strip(),
-            "after": str(data.get("after") or "").strip(),
+            "before": require_number(data.get("before"), "调价前报价"),
+            "after": require_number(data.get("after"), "调价后报价"),
         }
 
     def api_create_demand(self, conn, user):
@@ -889,7 +740,9 @@ class Handler(BaseHTTPRequestHandler):
         row = conn.execute("SELECT * FROM demands WHERE id=?", (demand_id,)).fetchone()
         if not row:
             return self.send_error_json("需求单不存在", 404)
-        fields = self.demand_fields(self.read_json())
+        payload = self.read_json()
+        payload["_previous_zone"] = row["zone"]
+        fields = self.demand_fields(payload)
         local_json = row["local_json"]
         if fields["type"] == "本地供应商增品" and not local_json:
             local_json = json.dumps(
@@ -927,13 +780,19 @@ class Handler(BaseHTTPRequestHandler):
         data = self.read_json()
         sup = str(data.get("sup") or "").strip() or "未填写供应商"
         stock = str(data.get("stock") or "有货")
+        price = require_number(data.get("price"), "含税报价")
+        before = require_number(data.get("before"), "调价前报价")
+        after = require_number(data.get("after"), "调价后报价")
+        valid = str(data.get("valid") or "").strip()
+        if valid and DATETIME_RE.match(valid.replace("T", " ")):
+            valid = valid.replace("T", " ")
         conn.execute(
             """INSERT INTO quotes(demand_id,sup,stock,price,valid,lead,chosen,push,before_price,after_price,created_at,created_by)
                VALUES (?,?,?,?,?,?,0,?,?,?,?,?)""",
             (
-                demand_id, sup, stock, str(data.get("price") or ""), str(data.get("valid") or ""),
+                demand_id, sup, stock, price, valid,
                 str(data.get("lead") or ""), 1 if str(data.get("push") or "否") == "是" else 0,
-                str(data.get("before") or ""), str(data.get("after") or ""), now_text(), user["label"],
+                before, after, now_text(), user["label"],
             ),
         )
         status = row["status"]
@@ -993,8 +852,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error_json("需求单不存在", 404)
         data = self.read_json()
         selected = str(data.get("selected") or "").strip()
-        deal = str(data.get("deal") or "").strip()
-        order_time = str(data.get("orderTime") or "").strip() or now_text()
+        deal = require_number(data.get("deal"), "实际成交价")
+        order_time = require_datetime(data.get("orderTime"), "下单时间") or now_text()
         local_json = row["local_json"]
         if local_json:
             local = json.loads(local_json)
@@ -1043,9 +902,9 @@ class Handler(BaseHTTPRequestHandler):
             "sup": str(data.get("sup") or "").strip(),
             "etype": str(data.get("etype") or "本地供应商").strip() or "本地供应商",
             "brand": str(data.get("brand") or "").strip(),
-            "market": str(data.get("market") or "").strip(),
-            "sale": str(data.get("sale") or "").strip(),
-            "check": str(data.get("check") or "").strip(),
+            "market": require_number(data.get("market"), "市场报价"),
+            "sale": require_number(data.get("sale"), "销售定价"),
+            "check": require_number(data.get("check"), "核比价格"),
             "ordered": str(data.get("ordered") or "否").strip() or "否",
         }
         selected = local["sup"] or row["selected"]
@@ -1159,8 +1018,8 @@ class Handler(BaseHTTPRequestHandler):
                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 rec_id,
-                str(data.get("date") or today_text()),
-                str(data.get("zone") or ""),
+                require_datetime(data.get("date"), "下单日期") or now_text(),
+                require_zone(data.get("zone")),
                 str(data.get("buyer") or ""),
                 str(data.get("sup") or ""),
                 str(data.get("cat") or ""),
@@ -1186,8 +1045,9 @@ class Handler(BaseHTTPRequestHandler):
         status = str(data.get("status") or row["status"])
         up = str(data.get("up") or row["up"])
         done = str(data.get("done") or "")
+        done = require_datetime(done, "完结日期")
         if status == "已闭环" and not done:
-            done = today_text()
+            done = now_text()
         if status == "已升级":
             up = "是"
         conn.execute(
