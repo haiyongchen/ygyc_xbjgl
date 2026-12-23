@@ -472,7 +472,7 @@ function openMask(html){$('dialog').innerHTML=html; $('mask').classList.add('sho
 function closeMask(){$('mask').classList.remove('show')}
 
 function demandForm(d){
-  d=d||{type:'增参单个',zone:'中煤专区',urgency:'普通',real:'真实需求'};
+  d=d||{type:'增参单个',zone:'',urgency:'普通',real:'真实需求'};
   const saved = d.id ? (d.attachments||[]) : [];
   return `<h3>${d.id?'编辑需求主单':'登记需求'}</h3>
   <div class="bd">
@@ -674,6 +674,10 @@ document.addEventListener('click', async e=>{
     }
     if(t.id==='btnAddQuote'){openMask(quoteForm()); return}
     if(t.id==='saveQuote'){
+      if(!isNumberText($('q_price').value) || !isNumberText($('q_before').value) || !isNumberText($('q_after').value)){
+        toast('数量和金额只能填写数字');
+        return;
+      }
       await api('/api/demands/'+encodeURIComponent(state.detailId)+'/quotes', {method:'POST', body:{
         sup:$('q_sup').value, stock:$('q_stock').value, price:$('q_price').value, valid:readDateField('q_valid'),
         lead:$('q_lead').value, push:$('q_push').value, before:$('q_before').value, after:$('q_after').value
@@ -703,6 +707,10 @@ document.addEventListener('click', async e=>{
       return;
     }
     if(t.id==='saveOrder'){
+      if(!isNumberText($('o_deal').value)){
+        toast('数量和金额只能填写数字');
+        return;
+      }
       await api('/api/demands/'+encodeURIComponent(state.detailId)+'/order', {method:'POST', body:{
         selected:$('o_sup').value, deal:$('o_deal').value, orderTime:readDateField('o_time')
       }});
@@ -721,6 +729,10 @@ document.addEventListener('click', async e=>{
       openMask(localForm(d)); return;
     }
     if(t.id==='saveLocal'){
+      if(!isNumberText($('l_market').value) || !isNumberText($('l_sale').value) || !isNumberText($('l_check').value)){
+        toast('数量和金额只能填写数字');
+        return;
+      }
       await api('/api/demands/'+encodeURIComponent(state.detailId)+'/local', {method:'POST', body:{
         sup:$('l_sup').value, etype:$('l_etype').value, brand:$('l_brand').value,
         market:$('l_market').value, sale:$('l_sale').value, check:$('l_check').value, ordered:$('l_ordered').value
@@ -747,6 +759,10 @@ document.addEventListener('click', async e=>{
       return;
     }
     if(t.id==='saveAb'){
+      if($('a_zone').value && !zones.includes($('a_zone').value)){
+        toast('专区请从清单中选择');
+        return;
+      }
       await api('/api/abnormals', {method:'POST', body:{
         id:$('a_id').value, date:readDateField('a_date'), zone:$('a_zone').value, buyer:$('a_buyer').value,
         sup:$('a_sup').value, cat:$('a_cat').value, detail:$('a_detail').value, contact:$('a_contact').value, plan:$('a_plan').value
