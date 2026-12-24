@@ -22,11 +22,11 @@ python manage_users.py ensure-operators
 start.bat
 ```
 
-浏览器打开 http://127.0.0.1:8082
+浏览器打开 http://127.0.0.1:8082/xbjgl/
 
-`start.bat` 和 `start.sh` 在后台启动服务，关掉命令窗口服务仍在运行。`stop.bat` 和 `stop.sh` 停止它。Windows 上两个脚本都可以直接双击。也可以用 `python server.py` 在当前窗口里启动，按 Ctrl+C 停止。
+`start.bat` 和 `start.sh` 在后台启动服务，关掉命令窗口服务仍在运行。`stop.bat` 和 `stop.sh` 停止它。Windows 上两个脚本都可以直接双击。也可以用 `python server.py` 在当前窗口里启动，按 Ctrl+C 停止。启动后窗口会打印带路径的完整地址。
 
-默认端口是 8082，用环境变量 `PORT` 可以换端口。端口已被其他程序占用时服务不会启动，并提示换一个端口。Windows 上先查端口是否空闲：
+默认端口是 8082，默认路径是 `/xbjgl`。用环境变量 `PORT` 可以换端口，用 `BASE_PATH` 可以换路径。`BASE_PATH` 为空或 `/` 时，页面仍在根路径。端口已被其他程序占用时服务不会启动，并提示换一个端口。Windows 上先查端口是否空闲：
 
 ```bat
 netstat -ano | findstr LISTENING | findstr :8082

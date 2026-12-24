@@ -51,22 +51,46 @@ python3 server.py
 
 ## 地址和端口
 
-默认监听 `0.0.0.0:8082`。浏览器打开 `http://服务器地址:8082`。
+默认监听 `0.0.0.0:8082`，默认路径是 `/xbjgl`。浏览器打开 `http://服务器地址:8082/xbjgl/`。
 
-用环境变量 `HOST` 和 `PORT` 可以改地址和端口。启动脚本和 `server.py` 都认这两个变量。
+`/xbjgl` 和根路径 `/` 都会跳到 `/xbjgl/`。页面、静态文件、接口、附件上传和下载都在这个路径下。
+
+用环境变量 `HOST`、`PORT` 和 `BASE_PATH` 可以改监听地址、端口和路径。启动脚本和 `server.py` 都认这些变量。`BASE_PATH` 写成 `xbjgl`、`/xbjgl` 或 `/xbjgl/` 都可以。写成空值或 `/` 时，应用回到根路径。
 
 Linux：
 
 ```bash
-PORT=8090 ./start.sh
+BASE_PATH=/xbjgl PORT=8090 ./start.sh
 ```
 
 Windows 的 cmd 窗口：
 
 ```bat
+set BASE_PATH=/xbjgl
 set PORT=8090
 start.bat
 ```
+
+放在 nginx 后面时，可以让应用只监听本机：
+
+```bash
+HOST=127.0.0.1 ./start.sh
+```
+
+nginx 示例，把 `/xbjgl/` 原样转给本机 8082 端口。上传请求上限是 21 MB，所以 `client_max_body_size` 要大于这个值：
+
+```nginx
+location /xbjgl/ {
+    client_max_body_size 25m;
+    proxy_pass http://127.0.0.1:8082;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
+
+`proxy_pass` 后面不要再加路径，这样 `/xbjgl/` 会原样传给应用。如果改了 `BASE_PATH`，把 nginx 的 `location` 改成同一个路径，并保留末尾的 `/`。
 
 端口已有其他程序在监听，或者被系统保留时，服务不会启动，并显示：
 
