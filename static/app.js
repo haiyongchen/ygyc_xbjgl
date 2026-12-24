@@ -46,13 +46,17 @@ function todayLocal(){
   return nowLocal().slice(0,10);
 }
 
+const APP_BASE = window.APP_BASE || '';
+function appUrl(path){
+  return APP_BASE + path;
+}
 async function api(path, options={}){
   const opts = Object.assign({credentials:'same-origin', headers:{}}, options);
   if(opts.body && !(opts.body instanceof FormData) && typeof opts.body !== 'string'){
     opts.headers['Content-Type'] = 'application/json';
     opts.body = JSON.stringify(opts.body);
   }
-  const res = await fetch(path, opts);
+  const res = await fetch(appUrl(path), opts);
   const ctype = res.headers.get('Content-Type') || '';
   if(ctype.includes('application/json')){
     const data = await res.json();
@@ -565,7 +569,7 @@ async function uploadFiles(demandId, files){
 }
 
 async function downloadAttach(demandId, attId, name){
-  const res = await fetch('/api/demands/'+encodeURIComponent(demandId)+'/attachments/'+attId, {credentials:'same-origin'});
+  const res = await fetch(appUrl('/api/demands/'+encodeURIComponent(demandId)+'/attachments/'+attId), {credentials:'same-origin'});
   if(!res.ok){ toast('下载失败'); return; }
   const blob = await res.blob();
   const a = document.createElement('a');

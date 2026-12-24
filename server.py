@@ -39,8 +39,21 @@ def read_port() -> int:
     return int(raw)
 
 
+def read_base_path() -> str:
+    raw = os.environ.get("BASE_PATH", "/xbjgl").strip().replace("\\", "/")
+    if raw in ("", "/"):
+        return ""
+    parts = [part for part in raw.split("/") if part]
+    if not parts or any(part in (".", "..") for part in parts):
+        raise SystemExit(f"环境变量 BASE_PATH 的值「{raw}」不是有效路径。")
+    if any(not re.fullmatch(r"[A-Za-z0-9._~-]+", part) for part in parts):
+        raise SystemExit(f"环境变量 BASE_PATH 的值「{raw}」不是有效路径。")
+    return "/" + "/".join(parts)
+
+
 HOST = os.environ.get("HOST", "0.0.0.0")
 PORT = read_port()
+BASE_PATH = read_base_path()
 TZ = timezone(timedelta(hours=8))
 SESSION_COOKIE = "ygyc_session"
 SESSION_DAYS = 14
@@ -522,25 +535,53 @@ class Handler(BaseHTTPRequestHandler):
             return None
         return user
 
-    def do_GET(self):
+    def redirect_home(self) -> None:
+        self.send_response(302)
+        self.send_header("Location", home_path())
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def request_path(self) -> str | None:
         parsed = urlparse(self.path)
         path = unquote(parsed.path)
+        if BASE_PATH and path in ("", "/"):
+            self.redirect_home()
+            return None
+        if BASE_PATH and path == BASE_PATH:
+            self.redirect_home()
+            return None
+        stripped = strip_base(path)
+        if stripped is None:
+            self.send_error(404, "Not Found")
+            return None
+        return stripped
+
+    def do_GET(self):
+        path = self.request_path()
+        if path is None:
+            return
         if path.startswith("/api/"):
-            self.handle_api("GET", path, parsed)
+            self.handle_api("GET", path, urlparse(self.path))
             return
         self.serve_static(path)
 
     def do_POST(self):
-        parsed = urlparse(self.path)
-        self.handle_api("POST", unquote(parsed.path), parsed)
+        path = self.request_path()
+        if path is None:
+            return
+        self.handle_api("POST", path, urlparse(self.path))
 
     def do_PUT(self):
-        parsed = urlparse(self.path)
-        self.handle_api("PUT", unquote(parsed.path), parsed)
+        path = self.request_path()
+        if path is None:
+            return
+        self.handle_api("PUT", path, urlparse(self.path))
 
     def do_DELETE(self):
-        parsed = urlparse(self.path)
-        self.handle_api("DELETE", unquote(parsed.path), parsed)
+        path = self.request_path()
+        if path is None:
+            return
+        self.handle_api("DELETE", path, urlparse(self.path))
 
     def serve_static(self, path: str):
         if path in ("", "/"):
@@ -551,6 +592,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404, "Not Found")
             return
         data = target.read_bytes()
+        if target.name == "index.html":
+            text = data.decode("utf-8")
+            injected = f"<script>window.APP_BASE={json.dumps(BASE_PATH)};</script>"
+            text = text.replace("<!--APP_BASE-->", injected)
+            data = text.encode("utf-8")
         ctype = mimetypes.guess_type(str(target))[0] or "application/octet-stream"
         if target.suffix in {".html", ".js", ".css"}:
             ctype += "; charset=utf-8"
@@ -684,14 +730,14 @@ class Handler(BaseHTTPRequestHandler):
         token = secrets.token_hex(24)
         expires = (now_dt() + timedelta(days=SESSION_DAYS)).strftime("%Y-%m-%d %H:%M")
         conn.execute("INSERT INTO sessions(token, user_id, expires_at) VALUES (?,?,?)", (token, row["id"], expires))
-        cookie = f"{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_DAYS*86400}"
+        cookie = f"{SESSION_COOKIE}={token}; Path={cookie_path()}; HttpOnly; SameSite=Lax; Max-Age={SESSION_DAYS*86400}"
         self.send_json({"ok": True, "user": row_user(row)}, extra_headers=[("Set-Cookie", cookie)])
 
     def api_logout(self, conn):
         token = self.cookie_token()
         if token:
             conn.execute("DELETE FROM sessions WHERE token=?", (token,))
-        cookie = f"{SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"
+        cookie = f"{SESSION_COOKIE}=; Path={cookie_path()}; HttpOnly; SameSite=Lax; Max-Age=0"
         self.send_json({"ok": True}, extra_headers=[("Set-Cookie", cookie)])
 
     def api_bootstrap(self, conn, user):
@@ -1212,6 +1258,27 @@ def setup_output() -> None:
             pass
 
 
+def home_path() -> str:
+    return (BASE_PATH or "") + "/"
+
+
+def public_url(host: str, port: int) -> str:
+    return f"http://{host}:{port}{home_path()}"
+
+
+def cookie_path() -> str:
+    return BASE_PATH or "/"
+
+
+def strip_base(path: str) -> str | None:
+    if not BASE_PATH:
+        return path or "/"
+    if path == BASE_PATH or path.startswith(BASE_PATH + "/"):
+        rest = path[len(BASE_PATH):] or "/"
+        return rest
+    return None
+
+
 def port_message(port: int) -> str:
     other = port + 1 if port < 65535 else DEFAULT_PORT
     example = f"set PORT={other}" if WINDOWS else f"export PORT={other}"
@@ -1261,7 +1328,7 @@ def main():
     setup_output()
     init_db()
     httpd = open_server()
-    print(f"阳光优采询价增品业务管理已启动：http://127.0.0.1:{PORT}")
+    print(f"阳光优采询价增品业务管理已启动：{public_url('127.0.0.1', PORT)}")
     print(f"数据文件：{DB_PATH}")
     print(f"附件目录：{ATTACH_DIR}")
     try:

@@ -156,20 +156,20 @@ def lan_address() -> str:
 
 
 def print_addresses(port: int) -> None:
-    print(f"本机打开：http://{local_host()}:{port}")
+    print(f"本机打开：{server.public_url(local_host(), port)}")
     if server.HOST in ("", "0.0.0.0"):
         lan = lan_address()
         if lan and not lan.startswith("127."):
-            print(f"其他电脑打开：http://{lan}:{port}")
+            print(f"其他电脑打开：{server.public_url(lan, port)}")
         else:
-            print(f"其他电脑打开：http://本机地址:{port}")
+            print(f"其他电脑打开：http://本机地址:{port}{server.home_path()}")
     print(f"日志文件：{LOG_FILE}")
 
 
 def page_answers(port: int) -> bool:
     try:
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        with opener.open(f"http://{local_host()}:{port}/", timeout=2) as res:
+        with opener.open(server.public_url(local_host(), port), timeout=2) as res:
             return res.status == 200 and res.headers.get("Server", "").startswith("YGYC")
     except (OSError, ValueError):
         return False
