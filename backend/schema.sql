@@ -1,0 +1,106 @@
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY,
+  account TEXT UNIQUE NOT NULL,
+  salt TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  name TEXT NOT NULL,
+  label TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  token TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  expires_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS demands (
+  id TEXT PRIMARY KEY,
+  time TEXT NOT NULL,
+  zone TEXT NOT NULL DEFAULT '',
+  unit TEXT NOT NULL DEFAULT '',
+  getter TEXT NOT NULL DEFAULT '',
+  owner TEXT NOT NULL DEFAULT '',
+  last_by TEXT NOT NULL DEFAULT '',
+  real TEXT NOT NULL DEFAULT '真实需求',
+  budget TEXT NOT NULL DEFAULT '',
+  goods TEXT NOT NULL DEFAULT '',
+  qty TEXT NOT NULL DEFAULT '',
+  type TEXT NOT NULL,
+  urgency TEXT NOT NULL DEFAULT '普通',
+  due TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT '已登记',
+  category TEXT NOT NULL DEFAULT '',
+  origin TEXT NOT NULL DEFAULT '',
+  before_price TEXT NOT NULL DEFAULT '',
+  after_price TEXT NOT NULL DEFAULT '',
+  feedback TEXT NOT NULL DEFAULT '',
+  selected TEXT NOT NULL DEFAULT '',
+  deal TEXT NOT NULL DEFAULT '',
+  order_time TEXT NOT NULL DEFAULT '',
+  list_steps TEXT NOT NULL DEFAULT '[0,0,0,0,0,0]',
+  links TEXT NOT NULL DEFAULT '',
+  local_json TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS quotes (
+  id INTEGER PRIMARY KEY,
+  demand_id TEXT NOT NULL REFERENCES demands(id) ON DELETE CASCADE,
+  sup TEXT NOT NULL DEFAULT '',
+  stock TEXT NOT NULL DEFAULT '有货',
+  price TEXT NOT NULL DEFAULT '',
+  valid TEXT NOT NULL DEFAULT '',
+  lead TEXT NOT NULL DEFAULT '',
+  chosen INTEGER NOT NULL DEFAULT 0,
+  push INTEGER NOT NULL DEFAULT 0,
+  before_price TEXT NOT NULL DEFAULT '',
+  after_price TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  created_by TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS attachments (
+  id INTEGER PRIMARY KEY,
+  demand_id TEXT NOT NULL REFERENCES demands(id) ON DELETE CASCADE,
+  filename TEXT NOT NULL,
+  stored_name TEXT NOT NULL,
+  storage_path TEXT NOT NULL,
+  size INTEGER NOT NULL DEFAULT 0,
+  uploaded_by TEXT NOT NULL DEFAULT '',
+  uploaded_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS abnormals (
+  id TEXT PRIMARY KEY,
+  date TEXT NOT NULL DEFAULT '',
+  zone TEXT NOT NULL DEFAULT '',
+  buyer TEXT NOT NULL DEFAULT '',
+  sup TEXT NOT NULL DEFAULT '',
+  cat TEXT NOT NULL DEFAULT '',
+  detail TEXT NOT NULL DEFAULT '',
+  contact TEXT NOT NULL DEFAULT '',
+  plan TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT '处理中',
+  up TEXT NOT NULL DEFAULT '否',
+  done TEXT NOT NULL DEFAULT '',
+  owner TEXT NOT NULL DEFAULT '',
+  last_by TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS issues (
+  id TEXT PRIMARY KEY,
+  sup TEXT NOT NULL DEFAULT '',
+  order_id TEXT NOT NULL DEFAULT '',
+  detail TEXT NOT NULL DEFAULT '',
+  plan TEXT NOT NULL DEFAULT '',
+  sla TEXT NOT NULL DEFAULT '',
+  repeat TEXT NOT NULL DEFAULT '否',
+  status TEXT NOT NULL DEFAULT '整改中',
+  owner TEXT NOT NULL DEFAULT '',
+  last_by TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS logs (
+  id INTEGER PRIMARY KEY,
+  kind TEXT NOT NULL,
+  rec_id TEXT NOT NULL,
+  time TEXT NOT NULL,
+  user TEXT NOT NULL,
+  action TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS demand_id_seq (
+  day TEXT PRIMARY KEY,
+  seq INTEGER NOT NULL
+);

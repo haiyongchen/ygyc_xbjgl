@@ -1,50 +1,50 @@
 # 部署说明
 
-阳光优采询价增品业务管理是单机应用。一台服务器上启动一个 Python 进程即可，不需要单独安装数据库服务。
+阳光优采询价增品业务管理是单机应用。一台服务器上启动一个 Node.js 进程即可，不需要单独安装数据库服务。
 
 ## 环境
 
-- Python 3.10 或以上。启动应用使用标准库。
+- Node.js 24 和 npm。SQLite 由 Node.js 内置模块提供。
 - 可写的应用目录，用于保存数据文件和附件。
 - 导入历史表格不需要把表格放进仓库。运行导入命令时再给出文件路径。
 
-本文的命令以 Linux 写法 `python3` 为例。Windows 的 cmd 窗口里，Python 命令一般是 `python`，其余参数相同。
+以下命令均在项目根目录执行。先安装 Node.js 24，再运行 `npm ci`。首次从旧版切换时先停止旧服务并备份整个 data 目录。
 
 ## 启动和停止
 
 第一次部署前，在应用目录执行一次：
 
 ```bash
-python3 manage_users.py ensure-operators
+node backend/admin.js ensure-operators
 ```
 
 然后用启动脚本在后台启动服务。
 
 | 系统 | 启动 | 停止 |
 | --- | --- | --- |
-| Windows | 双击 `start.bat`，或在 cmd 里运行它 | 双击 `stop.bat`，或在 cmd 里运行它 |
-| Linux | `./start.sh` | `./stop.sh` |
+| Windows | 双击 `scripts\start.bat`，或在 cmd 里运行它 | 双击 `scripts\stop.bat`，或在 cmd 里运行它 |
+| Linux | `./scripts/start.sh` | `./scripts/stop.sh` |
 
-Linux 上如提示没有执行权限，先执行 `chmod +x start.sh stop.sh`。
+Linux 上如提示没有执行权限，先执行 `chmod +x scripts/start.sh scripts/stop.sh`。
 
 启动脚本做这些事：
 
 - 在后台启动服务，关掉命令窗口后服务仍在运行。
 - 把进程号写到 `data/server.pid`，把服务的输出写到 `data/server.log`。
-- 显示要打开的地址和日志文件的位置。
+- 显示启动端口，默认服务地址为 http://127.0.0.1:8082/xbjgl/ 。
 - 本目录的服务已经在运行时，只提示已在运行，不会再启动一份。
-- 端口被其他程序占用时，提示换端口，不会启动。
+- 端口被其他程序占用时，不会启动，请查阅 data/server.log。
 
-停止脚本只结束启动脚本记录在 `data/server.pid` 里的那个进程，然后删除这个文件。它不会按端口号或程序名去结束进程，服务器上的其他 Python 程序不受影响。记录的进程已经不在，或者已经不是本服务时，它会说明情况，不结束任何进程。
+停止脚本通过本项目专用的本机通信通道通知后台服务退出，不按端口或进程号强制结束进程。
 
-脚本可以在任何目录下运行，会自动使用机器上的 `python`、`python3` 或 `py`。Windows 上双击运行时，窗口会停在最后等按键。放进计划任务时用 `start.bat nopause`，不等按键。
+脚本依赖 PATH 中的 node 命令。Windows 双击会在执行后暂停，计划任务可使用 `scripts\start.bat nopause`。
 
 在 Windows 上，后台服务属于当前登录的用户。断开远程桌面不影响服务，注销登录会结束服务。
 
 也可以不用脚本，在当前窗口里直接启动，按 Ctrl+C 停止：
 
 ```bash
-python3 server.py
+node backend/server.js
 ```
 
 首次启动会创建数据文件和附件目录，不会写入演示账号或演示业务数据。服务重启也不会把已清除的演示数据写回来。
@@ -55,12 +55,12 @@ python3 server.py
 
 `/xbjgl` 和根路径 `/` 都会跳到 `/xbjgl/`。页面、静态文件、接口、附件上传和下载都在这个路径下。
 
-用环境变量 `HOST`、`PORT` 和 `BASE_PATH` 可以改监听地址、端口和路径。启动脚本和 `server.py` 都认这些变量。`BASE_PATH` 写成 `xbjgl`、`/xbjgl` 或 `/xbjgl/` 都可以。写成空值或 `/` 时，应用回到根路径。
+用环境变量 `HOST`、`PORT` 和 `BASE_PATH` 可以改监听地址、端口和路径。启动脚本和 `backend/server.js` 都认这些变量。`BASE_PATH` 写成 `xbjgl`、`/xbjgl` 或 `/xbjgl/` 都可以。写成空值或 `/` 时，应用回到根路径。
 
 Linux：
 
 ```bash
-BASE_PATH=/xbjgl PORT=8090 ./start.sh
+BASE_PATH=/xbjgl PORT=8090 ./scripts/start.sh
 ```
 
 Windows 的 cmd 窗口：
@@ -68,13 +68,13 @@ Windows 的 cmd 窗口：
 ```bat
 set BASE_PATH=/xbjgl
 set PORT=8090
-start.bat
+scripts\start.bat
 ```
 
 放在 nginx 后面时，可以让应用只监听本机：
 
 ```bash
-HOST=127.0.0.1 ./start.sh
+HOST=127.0.0.1 ./scripts/start.sh
 ```
 
 nginx 示例，把 `/xbjgl/` 原样转给本机 8082 端口。上传请求上限是 21 MB，所以 `client_max_body_size` 要大于这个值：
@@ -113,7 +113,7 @@ netstat -ano | findstr LISTENING | findstr :8082
 tasklist /fi "pid eq 1234"
 ```
 
-查它的完整启动命令，可以分清是本服务还是别的 Python 程序：
+查它的完整启动命令，可以分清是本服务还是别的 Node.js 程序：
 
 ```bat
 powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter 'ProcessId=1234' | Format-List ProcessId,CreationDate,CommandLine"
@@ -131,9 +131,9 @@ netsh advfirewall firewall add rule name="ygyc 8082" dir=in action=allow protoco
 
 正在运行的服务用的是启动时的代码。更新前不停止服务，旧代码会继续应答。
 
-1. 停止服务：`stop.bat` 或 `./stop.sh`。
+1. 停止服务：`scripts\stop.bat` 或 `./scripts/stop.sh`。
 2. 更新应用目录里的代码，例如 `git pull`。
-3. 启动服务：`start.bat` 或 `./start.sh`。
+3. 启动服务：`scripts\start.bat` 或 `./scripts/start.sh`。
 
 ## 账号和密码
 
@@ -143,12 +143,12 @@ netsh advfirewall firewall add rule name="ygyc 8082" dir=in action=allow protoco
 - 运营-朱晓野：`zhuxiaoye`
 - 运营-张琪瑶：`zhangqiyao`
 
-`python3 manage_users.py ensure-operators` 只在账号还不存在时创建它们，并把初始密码写到本机 `data/initial-passwords.txt`。这个文件不要提交。保存密码后删除该文件。
+`node backend/admin.js ensure-operators` 只在账号还不存在时创建它们，并把初始密码写到本机 `data/initial-passwords.txt`。这个文件不要提交。保存密码后删除该文件。
 
 重设某个账号的密码：
 
 ```bash
-python3 manage_users.py set-password zhangqiyao
+node backend/admin.js set-password zhangqiyao
 ```
 
 按提示输入新密码，输入时屏幕上不显示。也可以把新密码从标准输入传入，行尾的空格和换行不算作密码。密码只以哈希保存在 `data/xunjia.db`。
@@ -166,8 +166,8 @@ python3 manage_users.py set-password zhangqiyao
 3. 执行：
 
 ```bash
-python3 cleanup_demo.py --i-backed-up
-python3 manage_users.py ensure-operators
+node backend/admin.js cleanup-demo --i-backed-up
+node backend/admin.js ensure-operators
 ```
 
 清理会删除 `wangqian`、`lina`、`zhaolei`，以及这三名演示人员名下的需求、异常订单、问题点和对应附件。然后再创建三个正式运营账号。
@@ -177,7 +177,7 @@ python3 manage_users.py ensure-operators
 导入命令在运行时读取你给出的路径，不会把表格或导入结果写进仓库。
 
 ```bash
-python3 import_history.py \
+node backend/import-history.js \
   --old /path/to/旧表.xlsx \
   --new /path/to/新表.xlsx \
   --report /tmp/import-report.json
@@ -186,7 +186,7 @@ python3 import_history.py \
 Windows 的 cmd 窗口里写在一行，路径带空格时加引号：
 
 ```bat
-python import_history.py --old "D:\表格\旧表.xlsx" --new "D:\表格\新表.xlsx" --report "D:\表格\import-report.json"
+node backend/import-history.js --old "D:\表格\旧表.xlsx" --new "D:\表格\新表.xlsx" --report "D:\表格\import-report.json"
 ```
 
 只导入能对应成「一条需求一张单、一家供应商一行报价」，或能对应成异常订单、电商问题点，并且日期和报价可以可靠保存的记录。示例行、范围外的分页、报价夹有文字、日期缺少年份的记录会跳过。同一命令可以再跑，已导入的记录不会重复写入。
@@ -217,22 +217,22 @@ python import_history.py --old "D:\表格\旧表.xlsx" --new "D:\表格\新表.x
 Linux：
 
 ```bash
-./stop.sh
+./scripts/stop.sh
 cp -a data "data-backup-$(date +%Y%m%d-%H%M%S)"
-./start.sh
+./scripts/start.sh
 ```
 
 Windows 的 cmd 窗口，目录名里的日期自己填：
 
 ```bat
-stop.bat
+scripts\stop.bat
 xcopy data data-backup-20261224 /E /I /H
-start.bat
+scripts\start.bat
 ```
 
 恢复时先停止服务，把备份目录拷回应用目录下的 `data`，再启动服务。
 
-运行中如需热备份，可同时复制 `data/xunjia.db`、同目录下的 `xunjia.db-wal` / `xunjia.db-shm`（如存在）以及 `data/attachments/`。
+请在停服后备份数据库和附件，避免文件状态不一致。
 
 ## 说明
 

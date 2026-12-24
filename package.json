@@ -1,0 +1,34 @@
+{
+  "name": "ygyc_xbjgl",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "start": "node backend/server.js",
+    "test": "node --test tests/business.test.js",
+    "admin": "node backend/admin.js",
+    "service": "node backend/service.js",
+    "import:history": "node backend/import-history.js"
+  },
+  "dependencies": {
+    "@lucide/vue": "^1.96.0",
+    "@primeuix/themes": "^3.1.1",
+    "primevue": "^4.5.5",
+    "read-excel-file": "^5.8.8",
+    "vue": "^3.5.48"
+  },
+  "devDependencies": {
+    "@vitejs/devtools": "^0.9.2",
+    "@vitejs/devtools-rolldown": "^0.9.2",
+    "@vitejs/devtools-vite": "^0.9.2",
+    "@vitejs/plugin-vue": "^6.1.2",
+    "prettier": "^3.10.3",
+    "vite": "^8.4.5"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}
