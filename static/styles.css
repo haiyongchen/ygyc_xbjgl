@@ -126,7 +126,9 @@ td:nth-child(5){white-space:normal}
 .demand-list td:nth-child(4),.demand-list td:nth-child(6){white-space:normal;max-width:132px}
 .demand-list td:nth-child(5){max-width:240px;overflow-wrap:anywhere;word-break:break-word}
 .demand-list td:nth-child(7),.demand-list td:nth-child(8){white-space:nowrap}
-.abnormal-list td:nth-child(3),.abnormal-list td:nth-child(4),.abnormal-list td:nth-child(5),.abnormal-list td:nth-child(6){white-space:normal;max-width:140px}
+.abnormal-list th,.abnormal-list td{padding-left:7px;padding-right:7px}
+.abnormal-list th:nth-child(3),.abnormal-list td:nth-child(3){white-space:normal;min-width:8.5em;max-width:9.5em}
+.abnormal-list td:nth-child(4),.abnormal-list td:nth-child(5),.abnormal-list td:nth-child(6){white-space:normal;max-width:140px}
 .issue-list td:nth-child(4),.issue-list td:nth-child(5),.issue-list td:nth-child(6){white-space:normal;max-width:180px;overflow-wrap:anywhere}
 .list-panel .col-op{position:sticky;right:0;z-index:2;background:#fff}
 .demand-list .col-status,.issue-list .col-status{position:sticky;right:var(--op-width);z-index:1;background:#fff;box-shadow:-8px 0 10px -10px rgba(15,42,90,.28)}
