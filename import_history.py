@@ -633,6 +633,7 @@ def import_old(conn, path: Path, report: Report) -> None:
 
 
 def main() -> None:
+    server.setup_output()
     parser = argparse.ArgumentParser(description="从运行时给出的表格路径导入可可靠对应的历史记录")
     parser.add_argument("--old", required=True, help="旧表 xlsx 路径")
     parser.add_argument("--new", required=True, help="新表 xlsx 路径")

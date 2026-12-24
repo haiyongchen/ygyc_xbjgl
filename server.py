@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import hmac
 import json
@@ -10,7 +11,9 @@ import mimetypes
 import os
 import re
 import secrets
+import socket
 import sqlite3
+import sys
 import threading
 from datetime import datetime, timedelta, timezone
 from http.cookies import SimpleCookie
@@ -23,8 +26,21 @@ STATIC = ROOT / "static"
 DATA = ROOT / "data"
 DB_PATH = DATA / "xunjia.db"
 ATTACH_DIR = DATA / "attachments"
+DEFAULT_PORT = 8082
+WINDOWS = os.name == "nt"
+
+
+def read_port() -> int:
+    raw = os.environ.get("PORT", "").strip()
+    if not raw:
+        return DEFAULT_PORT
+    if not raw.isdigit() or not 1 <= int(raw) <= 65535:
+        raise SystemExit(f"环境变量 PORT 的值「{raw}」不是有效端口，请填 1 到 65535 之间的数字。")
+    return int(raw)
+
+
 HOST = os.environ.get("HOST", "0.0.0.0")
-PORT = int(os.environ.get("PORT", "8080"))
+PORT = read_port()
 TZ = timezone(timedelta(hours=8))
 SESSION_COOKIE = "ygyc_session"
 SESSION_DAYS = 14
@@ -409,6 +425,11 @@ def safe_filename(name: str) -> str:
     return name[:180]
 
 
+def stored_file(storage_path: str) -> Path:
+    # Records written on Windows before this change hold backslashes, which Linux does not split on.
+    return ROOT / storage_path.replace("\\", "/")
+
+
 def parse_multipart(content_type: str, body: bytes) -> tuple[dict[str, str], list[dict]]:
     m = re.search(r"boundary=([^;]+)", content_type or "", re.I)
     if not m:
@@ -763,7 +784,7 @@ class Handler(BaseHTTPRequestHandler):
         if fields["type"] != "增参清单":
             atts = conn.execute("SELECT * FROM attachments WHERE demand_id=?", (demand_id,)).fetchall()
             for a in atts:
-                path = ROOT / a["storage_path"]
+                path = stored_file(a["storage_path"])
                 if path.is_file():
                     path.unlink()
             conn.execute("DELETE FROM attachments WHERE demand_id=?", (demand_id,))
@@ -952,7 +973,7 @@ class Handler(BaseHTTPRequestHandler):
             stored = secrets.token_hex(8) + "-" + filename
             path = folder / stored
             path.write_bytes(f["data"])
-            rel = str(path.relative_to(ROOT))
+            rel = path.relative_to(ROOT).as_posix()
             conn.execute(
                 """INSERT INTO attachments(demand_id,filename,stored_name,storage_path,size,uploaded_by,uploaded_at)
                    VALUES (?,?,?,?,?,?,?)""",
@@ -975,7 +996,7 @@ class Handler(BaseHTTPRequestHandler):
         ).fetchone()
         if not att:
             return self.send_error_json("附件不存在", 404)
-        path = (ROOT / att["storage_path"]).resolve()
+        path = stored_file(att["storage_path"]).resolve()
         if not str(path).startswith(str(ATTACH_DIR.resolve())) or not path.is_file():
             return self.send_error_json("附件文件缺失", 404)
         data = path.read_bytes()
@@ -999,7 +1020,7 @@ class Handler(BaseHTTPRequestHandler):
         ).fetchone()
         if not att:
             return self.send_error_json("附件不存在", 404)
-        path = ROOT / att["storage_path"]
+        path = stored_file(att["storage_path"])
         if path.is_file():
             path.unlink()
         conn.execute("DELETE FROM attachments WHERE id=?", (att_id,))
@@ -1178,13 +1199,75 @@ class Handler(BaseHTTPRequestHandler):
         })
 
 
+def setup_output() -> None:
+    """Keep Chinese output from crashing a run whose output goes to a file or pipe.
+
+    A console window always shows Chinese. A file or pipe uses the system code page,
+    which cannot hold Chinese on every Windows machine, and is written in blocks.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="replace", line_buffering=True)
+        except (AttributeError, ValueError):
+            pass
+
+
+def port_message(port: int) -> str:
+    other = port + 1 if port < 65535 else DEFAULT_PORT
+    example = f"set PORT={other}" if WINDOWS else f"export PORT={other}"
+    return (
+        f"端口 {port} 无法使用：已有其他程序在监听这个端口，或系统保留了它。\n"
+        f"请换一个端口启动，例如先执行 {example} ，再启动服务。"
+    )
+
+
+def port_answers(host: str, port: int) -> bool:
+    targets = ("127.0.0.1", "::1") if host in ("", "0.0.0.0", "::") else (host,)
+    for target in targets:
+        try:
+            with socket.create_connection((target, port), timeout=0.5):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+class AppServer(ThreadingHTTPServer):
+    # On Windows SO_REUSEADDR lets a second program listen on a port that is already
+    # taken, and the first program keeps answering. Take the port for this app alone.
+    if WINDOWS:
+        allow_reuse_address = False
+
+        def server_bind(self):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            super().server_bind()
+
+
+def open_server(host: str = HOST, port: int = PORT) -> AppServer:
+    """Listen on the port, or exit with a short message when it cannot be used."""
+    # An exclusive IPv4 bind still succeeds next to a program listening on IPv6 (::).
+    if WINDOWS and port_answers(host, port):
+        raise SystemExit(port_message(port))
+    try:
+        return AppServer((host, port), Handler)
+    except OSError as e:
+        # Windows reports a taken port as WinError 10048 or 10013.
+        if e.errno in (errno.EADDRINUSE, errno.EACCES) or getattr(e, "winerror", None) in (10013, 10048):
+            raise SystemExit(port_message(port)) from None
+        raise SystemExit(f"无法在 {host}:{port} 上启动服务：{e}") from None
+
+
 def main():
+    setup_output()
     init_db()
-    httpd = ThreadingHTTPServer((HOST, PORT), Handler)
+    httpd = open_server()
     print(f"阳光优采询价增品业务管理已启动：http://127.0.0.1:{PORT}")
     print(f"数据文件：{DB_PATH}")
     print(f"附件目录：{ATTACH_DIR}")
-    httpd.serve_forever()
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        print("服务已停止。")
 
 
 if __name__ == "__main__":

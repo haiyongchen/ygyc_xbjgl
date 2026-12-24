@@ -17,6 +17,7 @@ DEMO_LABELS = ("运营-王倩", "运营-李娜", "运营-赵磊")
 
 
 def main() -> None:
+    server.setup_output()
     parser = argparse.ArgumentParser(description="清除演示账号和演示记录。执行前请先备份 data 目录。")
     parser.add_argument("--i-backed-up", action="store_true", help="确认已经备份 data 目录")
     args = parser.parse_args()
