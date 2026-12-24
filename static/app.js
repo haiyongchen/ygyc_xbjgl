@@ -83,6 +83,11 @@ async function loadAll(){
   const zoneData = await api('/api/zones');
   zones = zoneData.zones || [];
 }
+async function loadCounts(){
+  const data = await api('/api/bootstrap');
+  currentUser = data.user || currentUser;
+  counts = data.counts || counts;
+}
 function listQuery(){
   const params = new URLSearchParams({
     page: String(state.pageNo),
@@ -239,10 +244,22 @@ function renderNav(){
 }
 function setTitle(t){$('pageTitle').textContent=t}
 
+function fitListTable(){
+  const panel = document.querySelector('.list-panel');
+  if(!panel) return;
+  const card = panel.querySelector('.card');
+  const op = panel.querySelector('th.col-op');
+  if(op) panel.style.setProperty('--op-width', Math.ceil(op.getBoundingClientRect().width) + 'px');
+  const fits = !card || card.scrollWidth <= card.clientWidth + 1;
+  panel.classList.toggle('table-fits', fits);
+}
 async function render(){
   if(!currentUser) return;
+  if(state.page==='demand' || state.page==='abnormal' || state.page==='issue'){
+    await loadCounts();
+    await loadList();
+  }
   renderNav();
-  if(state.page==='demand' || state.page==='abnormal' || state.page==='issue') await loadList();
   if(state.page==='demand') renderDemandList();
   else if(state.page==='detail'){
     try{
@@ -250,6 +267,7 @@ async function render(){
       detailDemand = data.demand;
       renderDetail();
     }catch(e){
+      toast(e.message || '需求单不存在');
       state.page = 'demand';
       state.detailId = null;
       await render();
@@ -258,6 +276,7 @@ async function render(){
   else if(state.page==='abnormal') renderAbnormal();
   else if(state.page==='issue') renderIssue();
   else if(state.page==='stat') await renderStat();
+  fitListTable();
 }
 
 function renderDemandList(){
@@ -265,7 +284,7 @@ function renderDemandList(){
   const rows=demands;
   const typeCounts = listPage.typeCounts || {};
   $('view').innerHTML = `
-    <div class="list-panel">
+    <div class="list-panel demand-list">
     <div class="filter-bar">
       <div class="filter-block"><span class="fl">业务类型</span>
         <div class="tabs">
@@ -419,7 +438,7 @@ function renderAbnormal(){
   setTitle('异常订单闭环');
   const rows = abnormals;
   $('view').innerHTML = `
-    <div class="list-panel">
+    <div class="list-panel abnormal-list">
     <div class="filter-bar">
       <div class="filter-block"><span class="fl">登记范围</span>${mineBar()}</div>
       <div class="list-actions"><button class="btn primary" id="btnNewAb">登记异常订单</button></div>
@@ -444,7 +463,7 @@ function renderIssue(){
   setTitle('电商问题点整改');
   const rows = issues;
   $('view').innerHTML = `
-    <div class="list-panel">
+    <div class="list-panel issue-list">
     <div class="filter-bar">
       <div class="filter-block"><span class="fl">登记范围</span>${mineBar()}</div>
       <div class="list-actions"><button class="btn primary" id="btnNewIs">登记问题点</button></div>
@@ -989,6 +1008,7 @@ document.addEventListener('keydown', e=>{
   if(e.key==='Enter' && e.target.id==='pageJump') $('btnJump').click();
   if(e.key==='Enter' && e.target.id==='kw') $('btnSearch').click();
 });
+window.addEventListener('resize', fitListTable);
 
 (async function boot(){
   try{
