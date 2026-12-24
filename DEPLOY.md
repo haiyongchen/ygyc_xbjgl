@@ -127,7 +127,7 @@ netsh advfirewall firewall add rule name="ygyc 8082" dir=in action=allow protoco
 python3 manage_users.py set-password zhangqiyao
 ```
 
-按提示输入新密码。也可以把新密码从标准输入传入。密码只以哈希保存在 `data/xunjia.db`。
+按提示输入新密码，输入时屏幕上不显示。也可以把新密码从标准输入传入，行尾的空格和换行不算作密码。密码只以哈希保存在 `data/xunjia.db`。
 
 登录后页面会显示当前操作人。新登记和处理都记在当前登录人名下。列表可切换「全部记录」和「只看我的」。
 

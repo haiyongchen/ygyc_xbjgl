@@ -27,7 +27,8 @@ def read_password(prompt: str) -> str:
             raise SystemExit("两次输入不一致")
         password = first
     else:
-        password = sys.stdin.readline().rstrip("\n")
+        # cmd's "echo 密码 | python ..." passes the space before the bar as part of the line.
+        password = sys.stdin.readline().rstrip()
     if len(password) < 8:
         raise SystemExit("密码至少 8 位")
     return password
