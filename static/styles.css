@@ -129,3 +129,11 @@ td.col-op .btn.link{display:inline-block;border:1px solid #c9daf8;background:#f4
 .form-sec .form{gap:12px 14px}
 input[readonly]{background:#f4f6fa;color:var(--sub)}
 .hint{margin:0 0 12px;color:var(--sub);font-size:13px}
+.zone-pick{position:relative}
+.zone-menu{position:absolute;left:0;right:0;top:100%;z-index:5;max-height:220px;overflow:auto;background:#fff;border:1px solid var(--line);border-radius:6px;box-shadow:0 8px 20px rgba(15,42,90,.12)}
+.zone-menu button{display:block;width:100%;border:0;background:#fff;text-align:left;padding:7px 10px}
+.zone-menu button:hover,.zone-menu button.on{background:#eef4ff;color:var(--blue)}
+.unit{display:flex;align-items:center;gap:6px}
+.unit input{flex:1}
+.unit span{color:var(--sub);white-space:nowrap}
+.date-note{display:block;margin-top:4px;color:var(--muted);font-size:12px}

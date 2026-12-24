@@ -2,27 +2,34 @@
 
 运营人员使用的询价、议价、增品、异常订单和电商问题点登记系统。一条需求一张单，供应商报价一家一行。
 
-页面结构和字段按询价增品 UE v4。业务记录保存在服务器 SQLite 文件中，增参清单附件保存在服务器目录中。
+业务记录保存在服务器 SQLite 文件中，增参清单附件保存在服务器目录中。
 
 ## 启动
 
-需要 Python 3.10 或以上，无需另装数据库。
+需要 Python 3.10 或以上。应用本身只用标准库。
 
 ```bash
+python3 manage_users.py ensure-operators
 python3 server.py
 ```
 
 浏览器打开 http://127.0.0.1:8080
 
-详细部署、数据路径和备份方法见 [DEPLOY.md](DEPLOY.md)。
+`ensure-operators` 会在账号不存在时创建吴宇飞、朱晓野、张琪瑶，并把初始密码写到本机 `data/initial-passwords.txt`。记录后删除该文件。重设密码：
 
-## 演示账号
+```bash
+python3 manage_users.py set-password wuyufei
+```
 
-均为运营人员，密码都是 `123456`：
+密码从终端输入，不会写进仓库。
 
-- 运营-王倩：`wangqian`
-- 运营-李娜：`lina`
-- 运营-赵磊：`zhaolei`
+详细部署、清理、导入、数据路径和备份方法见 [DEPLOY.md](DEPLOY.md)。
+
+## 账号
+
+- 运营-吴宇飞：`wuyufei`
+- 运营-朱晓野：`zhuxiaoye`
+- 运营-张琪瑶：`zhangqiyao`
 
 ## 数据位置
 

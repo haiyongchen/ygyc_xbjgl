@@ -16,6 +16,7 @@ let issues = [];
 let currentUser = null;
 let draftFiles = [];
 let pendingDemandId = '';
+let zones = [];
 
 function $(id){return document.getElementById(id)}
 function toast(msg){const t=$('toast'); t.textContent=msg; t.style.display='block'; clearTimeout(toast._tm); toast._tm=setTimeout(()=>t.style.display='none',1800)}
@@ -72,6 +73,48 @@ async function loadAll(){
   demands = data.demands || [];
   abnormals = data.abnormals || [];
   issues = data.issues || [];
+  const zoneData = await api('/api/zones');
+  zones = zoneData.zones || [];
+}
+function toLocalInput(value){
+  const m = String(value||'').match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})/);
+  return m ? `${m[1]}T${m[2]}` : '';
+}
+function fromLocalInput(value){
+  return String(value||'').replace('T',' ').slice(0,16);
+}
+function isNumberText(value){
+  const text = String(value||'').trim();
+  return !text || /^\d+(?:\.\d+)?$/.test(text);
+}
+function zoneField(id, value){
+  return `<div class="zone-pick">
+    <input id="${id}" value="${esc(value||'')}" placeholder="输入专区名称搜索" autocomplete="off">
+    <div class="zone-menu hidden" data-zone-menu="${id}"></div>
+  </div>`;
+}
+function amountField(id, value, label){
+  return `<div><label>${label}（元）</label><div class="unit"><input id="${id}" inputmode="decimal" value="${esc(value||'')}"><span>元</span></div></div>`;
+}
+function dateField(id, value, label){
+  const raw = String(value||'');
+  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(raw);
+  return `<div><label>${label}</label><input id="${id}" type="datetime-local" value="${esc(toLocalInput(raw))}" data-original="${esc(raw)}">${dateOnly?`<span class="date-note">原记录只有日期 ${esc(raw)}，未补时间</span>`:''}</div>`;
+}
+function readDateField(id){
+  const el = $(id);
+  const picked = fromLocalInput(el.value);
+  if(picked) return picked;
+  const original = el.dataset.original || '';
+  return /^\d{4}-\d{2}-\d{2}$/.test(original) ? original : '';
+}
+function fillZoneMenu(id, keyword){
+  const menu = document.querySelector(`[data-zone-menu="${id}"]`);
+  if(!menu) return;
+  const q = String(keyword||'').trim();
+  const hits = zones.filter(name => !q || name.includes(q));
+  menu.innerHTML = hits.map(name=>`<button type="button" data-zone-option="${id}" data-zone-name="${esc(name)}">${esc(name)}</button>`).join('') || '<div class="muted small" style="padding:8px 10px">没有匹配的专区</div>';
+  menu.classList.remove('hidden');
 }
 
 function mineMatch(owner){
@@ -429,20 +472,20 @@ function openMask(html){$('dialog').innerHTML=html; $('mask').classList.add('sho
 function closeMask(){$('mask').classList.remove('show')}
 
 function demandForm(d){
-  d=d||{type:'增参单个',zone:'中煤专区',urgency:'普通',real:'真实需求'};
+  d=d||{type:'增参单个',zone:'',urgency:'普通',real:'真实需求'};
   const saved = d.id ? (d.attachments||[]) : [];
   return `<h3>${d.id?'编辑需求主单':'登记需求'}</h3>
   <div class="bd">
     <div class="form-sec"><h4>业务信息</h4><div class="form">
       <div><label>业务类型</label><select id="f_type">${TYPES.map(t=>`<option ${d.type===t?'selected':''}>${t}</option>`).join('')}</select></div>
-      <div><label>专区</label><input id="f_zone" value="${esc(d.zone||'')}"></div>
+      <div><label>专区</label>${zoneField('f_zone', d.zone||'')}</div>
       <div><label>品类</label><input id="f_cat" value="${esc(d.category||'')}"></div>
     </div></div>
     <div class="form-sec"><h4>需求内容</h4><div class="form">
       <div class="full"><label>商品或清单</label><input id="f_goods" value="${esc(d.goods||'')}"></div>
-      <div><label>数量</label><input id="f_qty" value="${esc(d.qty||'')}"></div>
-      <div><label>客户预算</label><input id="f_budget" value="${esc(d.budget||'')}"></div>
-      <div><label>交期</label><input id="f_due" value="${esc(d.due||'')}"></div>
+      <div><label>数量</label><input id="f_qty" inputmode="decimal" value="${esc(d.qty||'')}"></div>
+      ${amountField('f_budget', d.budget, '客户预算')}
+      ${dateField('f_due', d.due, '交期')}
       <div class="full"><label>需求单位或地址</label><input id="f_unit" value="${esc(d.unit||'')}"></div>
     </div></div>
     <div class="form-sec"><h4>登记信息</h4><div class="form">
@@ -452,8 +495,8 @@ function demandForm(d){
     </div></div>
     <div class="form-sec"><h4>同参议价</h4><div class="form">
       <div><label>原供应商（同参议价）</label><input id="f_origin" value="${esc(d.origin||'')}"></div>
-      <div><label>调价前报价</label><input id="f_before" value="${esc(d.before||'')}"></div>
-      <div><label>调价后报价</label><input id="f_after" value="${esc(d.after||'')}"></div>
+      ${amountField('f_before', d.before, '调价前报价')}
+      ${amountField('f_after', d.after, '调价后报价')}
     </div></div>
     <div class="form-sec" id="attachField" style="${d.type==='增参清单'?'':'display:none'}"><h4>清单附件</h4>
       <div class="attach-box">
@@ -475,13 +518,13 @@ function quoteForm(){
       <div><label>是否推品</label><select id="q_push"><option>否</option><option>是</option></select></div>
     </div></div>
     <div class="form-sec"><h4>报价信息</h4><div class="form">
-      <div><label>含税报价</label><input id="q_price"></div>
-      <div><label>报价有效期</label><input id="q_valid" placeholder="2026-12-31"></div>
+      ${amountField('q_price', '', '含税报价')}
+      ${dateField('q_valid', '', '报价有效期')}
       <div><label>交期</label><input id="q_lead" placeholder="3天"></div>
     </div></div>
     <div class="form-sec"><h4>同参调价</h4><div class="form">
-      <div><label>调价前报价（同参）</label><input id="q_before"></div>
-      <div><label>调价后报价（同参）</label><input id="q_after"></div>
+      ${amountField('q_before', '', '调价前报价（同参）')}
+      ${amountField('q_after', '', '调价后报价（同参）')}
     </div></div>
   </div>
   <div class="ft"><button class="btn" data-close>取消</button><button class="btn primary" id="saveQuote">保存</button></div>`;
@@ -496,9 +539,9 @@ function localForm(d){
       <div><label>品牌规格</label><input id="l_brand" value="${esc(L.brand||'')}"></div>
     </div></div>
     <div class="form-sec"><h4>报价与下单</h4><div class="form">
-      <div><label>市场报价</label><input id="l_market" value="${esc(L.market||'')}"></div>
-      <div><label>销售定价</label><input id="l_sale" value="${esc(L.sale||'')}"></div>
-      <div><label>核比价格</label><input id="l_check" value="${esc(L.check||'')}"></div>
+      ${amountField('l_market', L.market, '市场报价')}
+      ${amountField('l_sale', L.sale, '销售定价')}
+      ${amountField('l_check', L.check, '核比价格')}
       <div><label>是否下单</label><select id="l_ordered"><option ${L.ordered!=='是'?'selected':''}>否</option><option ${L.ordered==='是'?'selected':''}>是</option></select></div>
     </div></div>
   </div>
@@ -508,7 +551,7 @@ function localForm(d){
 function collectDemand(){
   return {
     type:$('f_type').value, zone:$('f_zone').value, category:$('f_cat').value, goods:$('f_goods').value,
-    qty:$('f_qty').value, budget:$('f_budget').value, due:$('f_due').value, unit:$('f_unit').value,
+    qty:$('f_qty').value, budget:$('f_budget').value, due:readDateField('f_due'), unit:$('f_unit').value,
     real:$('f_real').value, urgency:$('f_urg').value,
     origin:$('f_origin').value, before:$('f_before').value, after:$('f_after').value
   };
@@ -553,10 +596,11 @@ document.addEventListener('click', async e=>{
   if(e.target.id==='mask'){closeMask();return}
   if(!t) return;
   try{
-    if(t.dataset.fill){
-      $('loginAccount').value=t.dataset.fill;
-      $('loginPassword').value='123456';
-      $('loginErr').textContent='';
+    if(t.dataset.zoneOption){
+      const input = $(t.dataset.zoneOption);
+      if(input) input.value = t.dataset.zoneName || '';
+      const menu = document.querySelector(`[data-zone-menu="${t.dataset.zoneOption}"]`);
+      if(menu) menu.classList.add('hidden');
       return;
     }
     if(t.id==='btnPickFile'){ $('f_files').click(); return }
@@ -595,6 +639,14 @@ document.addEventListener('click', async e=>{
     if(t.id==='saveDemand'){
       const id=t.dataset.id;
       const data=collectDemand();
+      if(!isNumberText(data.qty) || !isNumberText(data.budget) || !isNumberText(data.before) || !isNumberText(data.after)){
+        toast('数量和金额只能填写数字');
+        return;
+      }
+      if(data.zone && !zones.includes(data.zone)){
+        const current = id ? (demands.find(x=>x.id===id)||{}).zone : '';
+        if(data.zone !== current){ toast('专区请从清单中选择'); return; }
+      }
       if(id){
         await api('/api/demands/'+encodeURIComponent(id), {method:'PUT', body:data});
         if(data.type==='增参清单' && draftFiles.length){
@@ -622,8 +674,12 @@ document.addEventListener('click', async e=>{
     }
     if(t.id==='btnAddQuote'){openMask(quoteForm()); return}
     if(t.id==='saveQuote'){
+      if(!isNumberText($('q_price').value) || !isNumberText($('q_before').value) || !isNumberText($('q_after').value)){
+        toast('数量和金额只能填写数字');
+        return;
+      }
       await api('/api/demands/'+encodeURIComponent(state.detailId)+'/quotes', {method:'POST', body:{
-        sup:$('q_sup').value, stock:$('q_stock').value, price:$('q_price').value, valid:$('q_valid').value,
+        sup:$('q_sup').value, stock:$('q_stock').value, price:$('q_price').value, valid:readDateField('q_valid'),
         lead:$('q_lead').value, push:$('q_push').value, before:$('q_before').value, after:$('q_after').value
       }});
       closeMask(); toast('报价已登记'); await loadAll(); render(); return;
@@ -645,14 +701,18 @@ document.addEventListener('click', async e=>{
       const d=demands.find(x=>x.id===state.detailId);
       openMask(`<h3>登记下单结果</h3><div class="bd"><div class="form-sec"><h4>下单结果</h4><div class="form">
         <div><label>下单供应商</label><input id="o_sup" value="${esc(d.selected||'')}"></div>
-        <div><label>实际成交价</label><input id="o_deal" value="${esc(d.deal||'')}"></div>
-        <div><label>下单时间</label><input id="o_time" value="${esc(d.orderTime||nowLocal())}"></div>
+        ${amountField('o_deal', d.deal, '实际成交价')}
+        ${dateField('o_time', d.orderTime||nowLocal(), '下单时间')}
       </div></div></div><div class="ft"><button class="btn" data-close>取消</button><button class="btn primary" id="saveOrder">保存</button></div>`);
       return;
     }
     if(t.id==='saveOrder'){
+      if(!isNumberText($('o_deal').value)){
+        toast('数量和金额只能填写数字');
+        return;
+      }
       await api('/api/demands/'+encodeURIComponent(state.detailId)+'/order', {method:'POST', body:{
-        selected:$('o_sup').value, deal:$('o_deal').value, orderTime:$('o_time').value
+        selected:$('o_sup').value, deal:$('o_deal').value, orderTime:readDateField('o_time')
       }});
       closeMask(); toast('下单结果已登记'); await loadAll(); render(); return;
     }
@@ -669,6 +729,10 @@ document.addEventListener('click', async e=>{
       openMask(localForm(d)); return;
     }
     if(t.id==='saveLocal'){
+      if(!isNumberText($('l_market').value) || !isNumberText($('l_sale').value) || !isNumberText($('l_check').value)){
+        toast('数量和金额只能填写数字');
+        return;
+      }
       await api('/api/demands/'+encodeURIComponent(state.detailId)+'/local', {method:'POST', body:{
         sup:$('l_sup').value, etype:$('l_etype').value, brand:$('l_brand').value,
         market:$('l_market').value, sale:$('l_sale').value, check:$('l_check').value, ordered:$('l_ordered').value
@@ -680,8 +744,8 @@ document.addEventListener('click', async e=>{
       openMask(`<h3>登记异常订单</h3><div class="bd">
         <div class="form-sec"><h4>订单信息</h4><div class="form">
         <div><label>订单编号</label><input id="a_id" placeholder="留空则自动编号"></div>
-        <div><label>下单日期</label><input id="a_date" value="${todayLocal()}"></div>
-        <div><label>专区</label><input id="a_zone" value="中煤专区"></div>
+        ${dateField('a_date', nowLocal(), '下单日期')}
+        <div><label>专区</label>${zoneField('a_zone', '')}</div>
         <div><label>采购单位</label><input id="a_buyer"></div>
         <div><label>供应商</label><input id="a_sup"></div>
         <div><label>联系人</label><input id="a_contact"></div>
@@ -695,8 +759,12 @@ document.addEventListener('click', async e=>{
       return;
     }
     if(t.id==='saveAb'){
+      if($('a_zone').value && !zones.includes($('a_zone').value)){
+        toast('专区请从清单中选择');
+        return;
+      }
       await api('/api/abnormals', {method:'POST', body:{
-        id:$('a_id').value, date:$('a_date').value, zone:$('a_zone').value, buyer:$('a_buyer').value,
+        id:$('a_id').value, date:readDateField('a_date'), zone:$('a_zone').value, buyer:$('a_buyer').value,
         sup:$('a_sup').value, cat:$('a_cat').value, detail:$('a_detail').value, contact:$('a_contact').value, plan:$('a_plan').value
       }});
       closeMask(); toast('异常订单已登记，记在'+me()+'名下'); await loadAll(); render(); return;
@@ -715,7 +783,7 @@ document.addEventListener('click', async e=>{
           <div class="full"><label>处理方案</label><input id="ab_plan" value="${esc(a.plan)}"></div>
           <div><label>处理状态</label><select id="ab_status"><option ${a.status==='处理中'?'selected':''}>处理中</option><option ${a.status==='已升级'?'selected':''}>已升级</option><option ${a.status==='已闭环'?'selected':''}>已闭环</option></select></div>
           <div><label>是否升级</label><select id="ab_up"><option ${a.up==='否'?'selected':''}>否</option><option ${a.up==='是'?'selected':''}>是</option></select></div>
-          <div><label>完结日期</label><input id="ab_done" value="${esc(a.done)}"></div>
+          ${dateField('ab_done', a.done, '完结日期')}
         </div></div>
         <div class="form-sec"><h4>操作记录</h4>${logList(a)}</div>
         </div>
@@ -724,7 +792,7 @@ document.addEventListener('click', async e=>{
     }
     if(t.id==='saveAbEdit'){
       await api('/api/abnormals/'+encodeURIComponent(t.dataset.id), {method:'PUT', body:{
-        plan:$('ab_plan').value, status:$('ab_status').value, up:$('ab_up').value, done:$('ab_done').value
+        plan:$('ab_plan').value, status:$('ab_status').value, up:$('ab_up').value, done:readDateField('ab_done')
       }});
       closeMask(); toast('异常订单已更新，处理人 '+me()); await loadAll(); render(); return;
     }
@@ -776,6 +844,21 @@ document.addEventListener('click', async e=>{
   }catch(err){
     if(err.status===401){ showLogin(); return; }
     toast(err.message || '操作失败');
+  }
+});
+
+document.addEventListener('click', e=>{
+  if(e.target.closest('.zone-pick')) return;
+  document.querySelectorAll('.zone-menu').forEach(menu=>menu.classList.add('hidden'));
+});
+document.addEventListener('input', e=>{
+  if(e.target && (e.target.id==='f_zone' || e.target.id==='a_zone')){
+    fillZoneMenu(e.target.id, e.target.value);
+  }
+});
+document.addEventListener('focusin', e=>{
+  if(e.target && (e.target.id==='f_zone' || e.target.id==='a_zone')){
+    fillZoneMenu(e.target.id, e.target.value);
   }
 });
 
