@@ -471,7 +471,7 @@ function barBlock(title, pairs){
   const total=rows.reduce((sum,p)=>sum+p[1],0);
   return `<div class="panel"><div class="panel-head"><h3>${title}</h3><span class="note">${rows.length} 项</span></div><div class="bars">
     ${rows.map(([n,v],i)=>`<div class="bar-row">
-      <span class="bar-rank ${i<3?'top':''}">${i+1}</span>
+      <span class="bar-rank ${i<3?'lead':''}">${i+1}</span>
       <span class="bar-name" title="${esc(n)}">${esc(n)}</span>
       <span class="track"><i style="width:${Math.round(v/max*100)}%"></i></span>
       <span class="bar-value">${v}</span>
