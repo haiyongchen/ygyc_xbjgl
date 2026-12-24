@@ -7,12 +7,17 @@ const state = {
   kw: '',
   detailId: null,
   statTab: '询价增品',
-  mineOnly: false
+  mineOnly: false,
+  pageNo: 1,
+  pageSize: 20
 };
 
 let demands = [];
 let abnormals = [];
 let issues = [];
+let detailDemand = null;
+let counts = {demands: 0, abnormalOpen: 0, issueRepeat: 0};
+let listPage = {total: 0, page: 1, pages: 1, size: 20, typeCounts: {}};
 let currentUser = null;
 let draftFiles = [];
 let pendingDemandId = '';
@@ -74,11 +79,50 @@ async function api(path, options={}){
 async function loadAll(){
   const data = await api('/api/bootstrap');
   currentUser = data.user;
-  demands = data.demands || [];
-  abnormals = data.abnormals || [];
-  issues = data.issues || [];
+  counts = data.counts || counts;
   const zoneData = await api('/api/zones');
   zones = zoneData.zones || [];
+}
+function listQuery(){
+  const params = new URLSearchParams({
+    page: String(state.pageNo),
+    size: String(state.pageSize),
+    mine: state.mineOnly ? '1' : '0'
+  });
+  if(state.page==='demand'){
+    if(state.typeFilter!=='全部') params.set('type', state.typeFilter);
+    if(state.kw) params.set('kw', state.kw);
+  }
+  return params.toString();
+}
+async function loadList(){
+  const path = state.page==='abnormal' ? '/api/abnormals' : state.page==='issue' ? '/api/issues' : '/api/demands';
+  const data = await api(path + '?' + listQuery());
+  listPage = data;
+  state.pageNo = data.page;
+  state.pageSize = data.size;
+  if(state.page==='abnormal') abnormals = data.items || [];
+  else if(state.page==='issue') issues = data.items || [];
+  else demands = data.items || [];
+}
+async function refresh(){
+  await loadAll();
+  await render();
+}
+function pagerHtml(unit){
+  return `<div class="pager">
+    <span>共 <b>${listPage.total}</b> ${unit}</span>
+    <label>每页
+      <select id="pageSize">
+        ${[20,50,100].map(n=>`<option value="${n}" ${state.pageSize===n?'selected':''}>${n}</option>`).join('')}
+      </select>
+    </label>
+    <button class="btn" data-page="prev" ${state.pageNo<=1?'disabled':''}>上一页</button>
+    <span>第 <b>${state.pageNo}</b> / ${listPage.pages} 页</span>
+    <button class="btn" data-page="next" ${state.pageNo>=listPage.pages?'disabled':''}>下一页</button>
+    <label class="jump">跳至 <input id="pageJump" inputmode="numeric" value="${state.pageNo}"> 页</label>
+    <button class="btn" id="btnJump">跳转</button>
+  </div>`;
 }
 function toLocalInput(value){
   const m = String(value||'').match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})/);
@@ -156,6 +200,8 @@ function showApp(){
   state.mineOnly = false;
   state.typeFilter = '全部';
   state.kw = '';
+  state.pageNo = 1;
+  state.pageSize = 20;
   render();
 }
 function showLogin(){
@@ -185,9 +231,9 @@ const NAV = [
 function renderNav(){
   $('nav').innerHTML = NAV.map(([k,n])=>{
     let c='';
-    if(k==='demand') c=demands.length;
-    if(k==='abnormal') c=abnormals.filter(x=>x.status!=='已闭环').length;
-    if(k==='issue') c=issues.filter(x=>x.repeat==='是').length;
+    if(k==='demand') c=counts.demands;
+    if(k==='abnormal') c=counts.abnormalOpen;
+    if(k==='issue') c=counts.issueRepeat;
     return `<button class="${state.page===k || (k==='demand'&&state.page==='detail') ? 'on':''}" data-go="${k}">${n}${c!==''?`<span class="cnt">${c}</span>`:''}</button>`;
   }).join('');
 }
@@ -196,34 +242,34 @@ function setTitle(t){$('pageTitle').textContent=t}
 async function render(){
   if(!currentUser) return;
   renderNav();
+  if(state.page==='demand' || state.page==='abnormal' || state.page==='issue') await loadList();
   if(state.page==='demand') renderDemandList();
-  else if(state.page==='detail') renderDetail();
+  else if(state.page==='detail'){
+    try{
+      const data = await api('/api/demands/'+encodeURIComponent(state.detailId));
+      detailDemand = data.demand;
+      renderDetail();
+    }catch(e){
+      state.page = 'demand';
+      state.detailId = null;
+      await render();
+    }
+  }
   else if(state.page==='abnormal') renderAbnormal();
   else if(state.page==='issue') renderIssue();
   else if(state.page==='stat') await renderStat();
 }
 
-function filteredDemands(){
-  return demands.filter(d=>{
-    if(!mineMatch(d.owner || d.getter)) return false;
-    if(state.typeFilter!=='全部' && d.type!==state.typeFilter) return false;
-    if(state.kw){
-      const blob=[d.id,d.goods,d.unit,d.getter,d.zone].join(' ');
-      if(!blob.includes(state.kw)) return false;
-    }
-    return true;
-  });
-}
-
 function renderDemandList(){
   setTitle('需求登记');
-  const rows=filteredDemands();
+  const rows=demands;
+  const typeCounts = listPage.typeCounts || {};
   $('view').innerHTML = `
     <div class="list-panel">
     <div class="filter-bar">
       <div class="filter-block"><span class="fl">业务类型</span>
         <div class="tabs">
-          ${['全部',...TYPES].map(t=>`<button class="${state.typeFilter===t?'on':''}" data-type="${t}">${t}</button>`).join('')}
+          ${['全部',...TYPES].map(t=>`<button class="${state.typeFilter===t?'on':''}" data-type="${t}">${t}<span class="chip-n">${typeCounts[t]??0}</span></button>`).join('')}
         </div>
       </div>
       <div class="filter-block"><span class="fl">登记范围</span>${mineBar()}</div>
@@ -235,7 +281,7 @@ function renderDemandList(){
       </div>
       <div class="list-actions"><button class="btn primary" id="btnNew">登记需求</button></div>
     </div>
-    <div class="list-meta"><span>共 <b>${rows.length}</b> 条需求</span><span>一条需求一张单，报价按供应商一行</span></div>
+    <div class="list-meta"><span>共 <b>${listPage.total}</b> 条需求</span><span>一条需求一张单，报价按供应商一行</span></div>
     <div class="card">
       <table>
         <thead><tr>
@@ -253,11 +299,12 @@ function renderDemandList(){
             <td>${esc(d.owner || d.getter)}</td>
             <td>${d.type==='本地供应商增品' ? '—' : d.quotes.length}</td>
             <td class="col-status">${tagStatus(d.status)}</td>
-            <td class="col-op"><button class="btn link" data-open="${d.id}">打开</button></td>
+            <td class="col-op"><button class="btn link" data-open="${d.id}">打开</button> <button class="btn link" data-del="${d.id}">删除</button></td>
           </tr>`).join('') || `<tr><td colspan="11" class="empty">没有符合条件的需求</td></tr>`}
         </tbody>
       </table>
     </div>
+    ${pagerHtml('条需求')}
     </div>
     <p class="muted small" style="margin-top:10px">一条需求一张单。多家供应商报价记在同一张单的报价明细里，一家一行。</p>
   `;
@@ -302,7 +349,7 @@ function quoteTable(d){
 }
 
 function renderDetail(){
-  const d=demands.find(x=>x.id===state.detailId);
+  const d=detailDemand;
   if(!d){state.page='demand'; render(); return;}
   setTitle('需求单 '+d.id);
   const same=d.type==='同参议价';
@@ -315,6 +362,7 @@ function renderDetail(){
       </div>
       <div style="display:flex;gap:8px">
         <button class="btn" id="btnEdit">编辑主单</button>
+        <button class="btn" id="btnDelete">删除</button>
         <button class="btn primary" id="btnOrder">登记下单结果</button>
       </div>
     </div>
@@ -369,14 +417,14 @@ function renderDetail(){
 
 function renderAbnormal(){
   setTitle('异常订单闭环');
-  const rows = abnormals.filter(a=>mineMatch(a.owner));
+  const rows = abnormals;
   $('view').innerHTML = `
     <div class="list-panel">
     <div class="filter-bar">
       <div class="filter-block"><span class="fl">登记范围</span>${mineBar()}</div>
       <div class="list-actions"><button class="btn primary" id="btnNewAb">登记异常订单</button></div>
     </div>
-    <div class="list-meta"><span>共 <b>${rows.length}</b> 条异常订单</span><span>状态和处理入口在右侧</span></div>
+    <div class="list-meta"><span>共 <b>${listPage.total}</b> 条异常订单</span><span>状态和处理入口在右侧</span></div>
     <div class="card"><table>
       <thead><tr><th>订单编号</th><th>下单日期</th><th>专区</th><th>采购单位</th><th>供应商</th><th>客诉分类</th><th>登记人</th><th>处理人</th><th class="col-status">处理状态</th><th>是否升级</th><th>完结日期</th><th class="col-op">操作</th></tr></thead>
       <tbody>
@@ -388,19 +436,20 @@ function renderAbnormal(){
         </tr>`).join('') || `<tr><td colspan="12" class="empty">没有符合条件的异常订单</td></tr>`}
       </tbody>
     </table></div>
+    ${pagerHtml('条异常订单')}
     </div>`;
 }
 
 function renderIssue(){
   setTitle('电商问题点整改');
-  const rows = issues.filter(a=>mineMatch(a.owner));
+  const rows = issues;
   $('view').innerHTML = `
     <div class="list-panel">
     <div class="filter-bar">
       <div class="filter-block"><span class="fl">登记范围</span>${mineBar()}</div>
       <div class="list-actions"><button class="btn primary" id="btnNewIs">登记问题点</button></div>
     </div>
-    <div class="list-meta"><span>共 <b>${rows.length}</b> 条问题点</span><span>重复出现和状态分开标出</span></div>
+    <div class="list-meta"><span>共 <b>${listPage.total}</b> 条问题点</span><span>重复出现和状态分开标出</span></div>
     <div class="card"><table class="issue-table">
       <thead><tr><th>编号</th><th>供应商</th><th>关联订单</th><th>问题详情</th><th>处理方案</th><th>解决时效及承诺</th><th>登记人</th><th>处理人</th><th>是否重复出现</th><th class="col-status">状态</th><th class="col-op">操作</th></tr></thead>
       <tbody>
@@ -412,14 +461,26 @@ function renderIssue(){
         </tr>`).join('') || `<tr><td colspan="11" class="empty">没有符合条件的问题点</td></tr>`}
       </tbody>
     </table></div>
+    ${pagerHtml('条问题点')}
     </div>`;
 }
 
 function barBlock(title, pairs){
-  const max=Math.max(...pairs.map(p=>p[1]),1);
-  return `<div class="section"><h3>${title}</h3><div class="bd"><div class="bars">
-    ${pairs.map(([n,v])=>`<div class="bar"><span>${esc(n)}</span><i style="width:${Math.round(v/max*100)}%"></i><span>${v}</span></div>`).join('') || '<div class="muted">暂无数据</div>'}
-  </div></div></div>`;
+  const rows = [...pairs].sort((a,b)=>b[1]-a[1]);
+  const max=Math.max(...rows.map(p=>p[1]),1);
+  const total=rows.reduce((sum,p)=>sum+p[1],0);
+  return `<div class="panel"><div class="panel-head"><h3>${title}</h3><span class="note">${rows.length} 项</span></div><div class="bars">
+    ${rows.map(([n,v],i)=>`<div class="bar-row">
+      <span class="bar-rank ${i<3?'top':''}">${i+1}</span>
+      <span class="bar-name" title="${esc(n)}">${esc(n)}</span>
+      <span class="track"><i style="width:${Math.round(v/max*100)}%"></i></span>
+      <span class="bar-value">${v}</span>
+      <span class="bar-share">${total?Math.round(v/total*100):0}%</span>
+    </div>`).join('') || '<div class="muted">暂无数据</div>'}
+  </div></div>`;
+}
+function metricCard(label, value, hint, tone){
+  return `<div class="metric ${tone}"><div class="k">${label}</div><div class="v">${value}</div><div class="s">${hint}</div></div>`;
 }
 
 async function renderStat(){
@@ -428,52 +489,60 @@ async function renderStat(){
   const inquiry = data.inquiry;
   const after = data.after;
   const inquiryHtml = `
-    <div class="grid">
-      <div class="stat"><div class="k">需求单</div><div class="v">${inquiry.demandCount}</div><div class="s">一条需求一张单</div></div>
-      <div class="stat"><div class="k">供应商报价</div><div class="v">${inquiry.quoteCount}</div><div class="s">报价明细行数</div></div>
-      <div class="stat"><div class="k">已选定 / 已下单</div><div class="v">${inquiry.selected} / ${inquiry.ordered}</div><div class="s">选定和下单转化</div></div>
-      <div class="stat"><div class="k">同参议价平均降幅</div><div class="v">${esc(inquiry.avgDrop)}</div><div class="s">按调价前、调价后计算</div></div>
+    <div class="metrics">
+      ${metricCard('需求单', inquiry.demandCount, '一条需求一张单', 'blue')}
+      ${metricCard('供应商报价', inquiry.quoteCount, '报价明细行数', 'teal')}
+      ${metricCard('已选定 / 已下单', `${inquiry.selected} / ${inquiry.ordered}`, '选定和下单转化', 'gold')}
+      ${metricCard('同参议价平均降幅', esc(inquiry.avgDrop), '按调价前、调价后计算', 'green')}
     </div>
     <div class="two">
       ${barBlock('按专区', inquiry.byZone)}
       ${barBlock('按获取人', inquiry.byGetter)}
     </div>
-    <div style="height:12px"></div>
     ${barBlock('按供应商（报价次数）', inquiry.bySup)}
-    <div class="section" style="margin-top:12px"><h3>响应时长</h3><div class="bd">
-      <table><thead><tr><th>需求单号</th><th>登记时间</th><th>首家报价</th><th>响应时长</th></tr></thead>
+    <div class="panel"><div class="panel-head"><h3>响应时长</h3><span class="note">登记到首家报价</span></div>
+      <div class="table-wrap"><table><thead><tr><th>需求单号</th><th>登记时间</th><th>首家报价</th><th>响应时长</th></tr></thead>
       <tbody>
         ${inquiry.response.map(r=>`<tr><td>${esc(r.id)}</td><td>${esc(r.time)}</td><td>${esc(r.first)}</td><td>${esc(r.duration)}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">暂无需求</td></tr>'}
-      </tbody></table>
-    </div></div>`;
+      </tbody></table></div>
+    </div>`;
   const afterHtml = `
-    <div class="grid">
-      <div class="stat"><div class="k">异常订单</div><div class="v">${after.abnormalCount}</div><div class="s">已登记</div></div>
-      <div class="stat"><div class="k">未闭环</div><div class="v">${after.openAb}</div><div class="s">含处理中和已升级</div></div>
-      <div class="stat"><div class="k">已升级</div><div class="v">${after.upAb}</div><div class="s">难以解决</div></div>
-      <div class="stat"><div class="k">重复出现的问题点</div><div class="v">${after.repeat}</div><div class="s">电商问题点 ${after.issueCount} 条</div></div>
+    <div class="metrics">
+      ${metricCard('异常订单', after.abnormalCount, '已登记', 'blue')}
+      ${metricCard('未闭环', after.openAb, '含处理中和已升级', 'gold')}
+      ${metricCard('已升级', after.upAb, '难以解决', 'red')}
+      ${metricCard('重复出现的问题点', after.repeat, `电商问题点 ${after.issueCount} 条`, 'teal')}
     </div>
     <div class="two">
       ${barBlock('客诉分类', after.cats)}
       ${barBlock('各电商问题点', after.issues)}
     </div>
-    <div class="section" style="margin-top:12px"><h3>处理时长</h3><div class="bd">
-      <table><thead><tr><th>订单编号</th><th>下单日期</th><th>完结日期</th><th>处理时长</th><th>状态</th></tr></thead>
+    <div class="panel"><div class="panel-head"><h3>处理时长</h3><span class="note">下单到完结</span></div>
+      <div class="table-wrap"><table><thead><tr><th>订单编号</th><th>下单日期</th><th>完结日期</th><th>处理时长</th><th>状态</th></tr></thead>
       <tbody>
-        ${after.handle.map(a=>`<tr><td>${esc(a.id)}</td><td>${esc(a.date)}</td><td>${esc(a.done)}</td><td>${esc(a.duration)}</td><td>${tagStatus(a.status)}</td></tr>`).join('')}
-      </tbody></table>
-    </div></div>`;
+        ${after.handle.map(a=>`<tr><td>${esc(a.id)}</td><td>${esc(a.date)}</td><td>${esc(a.done)}</td><td>${esc(a.duration)}</td><td>${tagStatus(a.status)}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">暂无异常订单</td></tr>'}
+      </tbody></table></div>
+    </div>`;
   $('view').innerHTML = `
+    <div class="stat-page">
     <div class="tabs">
       <button class="${state.statTab==='询价增品'?'on':''}" data-stat="询价增品">询价增品</button>
       <button class="${state.statTab==='售后'?'on':''}" data-stat="售后">异常订单与问题点</button>
     </div>
     ${state.statTab==='询价增品'?inquiryHtml:afterHtml}
+    </div>
   `;
 }
 
-function openMask(html){$('dialog').innerHTML=html; $('mask').classList.add('show')}
-function closeMask(){$('mask').classList.remove('show')}
+function openMask(html){$('dialog').classList.remove('narrow'); $('dialog').innerHTML=html; $('mask').classList.add('show')}
+function closeMask(){$('mask').classList.remove('show'); $('dialog').classList.remove('narrow')}
+
+function confirmDeleteDemand(id){
+  openMask(`<h3>删除需求单</h3>
+  <div class="bd"><p class="confirm-text">确定删除需求单 <b>${esc(id)}</b> 吗？该需求单的报价和清单附件也会一并删除。</p></div>
+  <div class="ft"><button class="btn" data-close>取消</button><button class="btn danger" id="confirmDelete" data-id="${esc(id)}">删除</button></div>`);
+  $('dialog').classList.add('narrow');
+}
 
 function demandForm(d){
   d=d||{type:'增参单个',zone:'',urgency:'普通',real:'真实需求'};
@@ -584,7 +653,7 @@ async function downloadAttach(demandId, attId, name){
 function renderDraftFiles(){
   const box = $('draftFiles');
   if(!box) return;
-  const d = pendingDemandId ? demands.find(x=>x.id===pendingDemandId) : null;
+  const d = pendingDemandId ? (detailDemand && detailDemand.id===pendingDemandId ? detailDemand : demands.find(x=>x.id===pendingDemandId)) : null;
   const saved = d ? (d.attachments||[]) : [];
   box.innerHTML = attachItems(saved, draftFiles, true, pendingDemandId);
 }
@@ -611,10 +680,9 @@ document.addEventListener('click', async e=>{
     if(t.id==='btnPickDetailFile'){ $('detailFilesInput').click(); return }
     if(t.id==='btnLogin'){ await tryLogin(); return }
     if(t.id==='btnLogout'){ await api('/api/logout', {method:'POST', body:{}}); showLogin(); return }
-    if(t.dataset.mine){state.mineOnly = t.dataset.mine==='mine'; render(); return}
     if(t.dataset.dlId){
       const demandId = t.dataset.demand || state.detailId;
-      const d = demands.find(x=>x.id===demandId);
+      const d = (detailDemand && detailDemand.id===demandId) ? detailDemand : demands.find(x=>x.id===demandId);
       const file = d && (d.attachments||[]).find(x=>String(x.id)===String(t.dataset.dlId));
       if(file) await downloadAttach(demandId, file.id, file.name);
       return;
@@ -627,17 +695,38 @@ document.addEventListener('click', async e=>{
     if(t.dataset.rmSaved){
       const demandId = pendingDemandId || state.detailId;
       await api('/api/demands/'+encodeURIComponent(demandId)+'/attachments/'+t.dataset.rmSaved, {method:'DELETE'});
-      await loadAll();
+      await refresh();
       renderDraftFiles();
-      if(state.page==='detail') renderDetail();
       return;
     }
     if(!currentUser) return;
-    if(t.dataset.go){state.page=t.dataset.go; state.detailId=null; render(); return}
-    if(t.dataset.type){state.typeFilter=t.dataset.type; render(); return}
-    if(t.id==='btnSearch'){state.kw=$('kw').value.trim(); render(); return}
+    if(t.dataset.go){state.page=t.dataset.go; state.detailId=null; state.pageNo=1; render(); return}
+    if(t.dataset.type){state.typeFilter=t.dataset.type; state.pageNo=1; render(); return}
+    if(t.dataset.mine){state.mineOnly = t.dataset.mine==='mine'; state.pageNo=1; render(); return}
+    if(t.dataset.page==='prev' && state.pageNo>1){state.pageNo -= 1; render(); return}
+    if(t.dataset.page==='next' && state.pageNo<listPage.pages){state.pageNo += 1; render(); return}
+    if(t.id==='btnJump'){
+      const n = Number(($('pageJump')||{}).value);
+      if(!Number.isInteger(n) || n<1){ toast('请输入页码'); return; }
+      state.pageNo = n;
+      render();
+      return;
+    }
+    if(t.id==='btnSearch'){state.kw=$('kw').value.trim(); state.pageNo=1; render(); return}
     if(t.id==='btnNew'){draftFiles=[]; pendingDemandId=''; openMask(demandForm()); syncAttachBox(); return}
     if(t.dataset.open){state.detailId=t.dataset.open; state.page='detail'; render(); return}
+    if(t.dataset.del){confirmDeleteDemand(t.dataset.del); return}
+    if(t.id==='btnDelete'){confirmDeleteDemand(state.detailId); return}
+    if(t.id==='confirmDelete'){
+      const id = t.dataset.id;
+      const data = await api('/api/demands/'+encodeURIComponent(id), {method:'DELETE'});
+      closeMask();
+      state.page = 'demand';
+      state.detailId = null;
+      await refresh();
+      toast(data.warning || '需求单已删除');
+      return;
+    }
     if(t.id==='backList'){state.page='demand'; render(); return}
     if(t.hasAttribute('data-close')){closeMask(); return}
     if(t.id==='saveDemand'){
@@ -648,7 +737,7 @@ document.addEventListener('click', async e=>{
         return;
       }
       if(data.zone && !zones.includes(data.zone)){
-        const current = id ? (demands.find(x=>x.id===id)||{}).zone : '';
+        const current = id ? ((detailDemand && detailDemand.id===id ? detailDemand.zone : '') || '') : '';
         if(data.zone !== current){ toast('专区请从清单中选择'); return; }
       }
       if(id){
@@ -667,12 +756,11 @@ document.addEventListener('click', async e=>{
       draftFiles = [];
       pendingDemandId = '';
       closeMask();
-      await loadAll();
-      render();
+      await refresh();
       return;
     }
     if(t.id==='btnEdit'){
-      const d=demands.find(x=>x.id===state.detailId);
+      const d=detailDemand;
       draftFiles=[]; pendingDemandId=d.id;
       openMask(demandForm(d)); syncAttachBox(); return;
     }
@@ -686,23 +774,23 @@ document.addEventListener('click', async e=>{
         sup:$('q_sup').value, stock:$('q_stock').value, price:$('q_price').value, valid:readDateField('q_valid'),
         lead:$('q_lead').value, push:$('q_push').value, before:$('q_before').value, after:$('q_after').value
       }});
-      closeMask(); toast('报价已登记'); await loadAll(); render(); return;
+      closeMask(); toast('报价已登记'); await refresh(); return;
     }
     if(t.dataset.choose!=null){
       await api('/api/demands/'+encodeURIComponent(state.detailId)+'/choose', {method:'POST', body:{quoteId:Number(t.dataset.choose)}});
-      await loadAll(); render(); return;
+      await refresh(); return;
     }
     if(t.id==='btnFeedback'){
-      const d=demands.find(x=>x.id===state.detailId);
+      const d=detailDemand;
       openMask(`<h3>询品反馈单</h3><div class="bd"><div class="form-sec"><h4>反馈内容</h4><textarea id="fb" rows="5" style="width:100%">${esc(d.feedback||'')}</textarea></div></div><div class="ft"><button class="btn" data-close>取消</button><button class="btn primary" id="saveFb">保存</button></div>`);
       return;
     }
     if(t.id==='saveFb'){
       await api('/api/demands/'+encodeURIComponent(state.detailId)+'/feedback', {method:'POST', body:{feedback:$('fb').value}});
-      closeMask(); toast('反馈单已保存'); await loadAll(); render(); return;
+      closeMask(); toast('反馈单已保存'); await refresh(); return;
     }
     if(t.id==='btnOrder'){
-      const d=demands.find(x=>x.id===state.detailId);
+      const d=detailDemand;
       openMask(`<h3>登记下单结果</h3><div class="bd"><div class="form-sec"><h4>下单结果</h4><div class="form">
         <div><label>下单供应商</label><input id="o_sup" value="${esc(d.selected||'')}"></div>
         ${amountField('o_deal', d.deal, '实际成交价')}
@@ -718,18 +806,18 @@ document.addEventListener('click', async e=>{
       await api('/api/demands/'+encodeURIComponent(state.detailId)+'/order', {method:'POST', body:{
         selected:$('o_sup').value, deal:$('o_deal').value, orderTime:readDateField('o_time')
       }});
-      closeMask(); toast('下单结果已登记'); await loadAll(); render(); return;
+      closeMask(); toast('下单结果已登记'); await refresh(); return;
     }
     if(t.dataset.step!=null){
       await api('/api/demands/'+encodeURIComponent(state.detailId)+'/step', {method:'POST', body:{index:Number(t.dataset.step)}});
-      await loadAll(); render(); return;
+      await refresh(); return;
     }
     if(t.id==='btnLinks'){
       await api('/api/demands/'+encodeURIComponent(state.detailId)+'/links', {method:'POST', body:{links:$('linksInput').value}});
-      toast('专区链接已保存'); await loadAll(); render(); return;
+      toast('专区链接已保存'); await refresh(); return;
     }
     if(t.id==='btnLocal'){
-      const d=demands.find(x=>x.id===state.detailId);
+      const d=detailDemand;
       openMask(localForm(d)); return;
     }
     if(t.id==='saveLocal'){
@@ -741,7 +829,7 @@ document.addEventListener('click', async e=>{
         sup:$('l_sup').value, etype:$('l_etype').value, brand:$('l_brand').value,
         market:$('l_market').value, sale:$('l_sale').value, check:$('l_check').value, ordered:$('l_ordered').value
       }});
-      closeMask(); toast('本地供应商信息已保存'); await loadAll(); render(); return;
+      closeMask(); toast('本地供应商信息已保存'); await refresh(); return;
     }
     if(t.dataset.stat){state.statTab=t.dataset.stat; render(); return}
     if(t.id==='btnNewAb'){
@@ -771,7 +859,7 @@ document.addEventListener('click', async e=>{
         id:$('a_id').value, date:readDateField('a_date'), zone:$('a_zone').value, buyer:$('a_buyer').value,
         sup:$('a_sup').value, cat:$('a_cat').value, detail:$('a_detail').value, contact:$('a_contact').value, plan:$('a_plan').value
       }});
-      closeMask(); toast('异常订单已登记，记在'+me()+'名下'); await loadAll(); render(); return;
+      closeMask(); toast('异常订单已登记，记在'+me()+'名下'); await refresh(); return;
     }
     if(t.dataset.ab){
       const a=abnormals.find(x=>x.id===t.dataset.ab);
@@ -798,7 +886,7 @@ document.addEventListener('click', async e=>{
       await api('/api/abnormals/'+encodeURIComponent(t.dataset.id), {method:'PUT', body:{
         plan:$('ab_plan').value, status:$('ab_status').value, up:$('ab_up').value, done:readDateField('ab_done')
       }});
-      closeMask(); toast('异常订单已更新，处理人 '+me()); await loadAll(); render(); return;
+      closeMask(); toast('异常订单已更新，处理人 '+me()); await refresh(); return;
     }
     if(t.id==='btnNewIs'){
       openMask(`<h3>登记电商问题点</h3><div class="bd">
@@ -820,7 +908,7 @@ document.addEventListener('click', async e=>{
         sup:$('i_sup').value, order:$('i_order').value, detail:$('i_detail').value,
         plan:$('i_plan').value, sla:$('i_sla').value, repeat:$('i_rep').value
       }});
-      closeMask(); toast('问题点已登记，记在'+me()+'名下'); await loadAll(); render(); return;
+      closeMask(); toast('问题点已登记，记在'+me()+'名下'); await refresh(); return;
     }
     if(t.dataset.is){
       const a=issues.find(x=>x.id===t.dataset.is);
@@ -843,7 +931,7 @@ document.addEventListener('click', async e=>{
       await api('/api/issues/'+encodeURIComponent(t.dataset.id), {method:'PUT', body:{
         repeat:$('is_rep').value, status:$('is_status').value, detail:$('is_detail').value, plan:$('is_plan').value, sla:$('is_sla').value
       }});
-      closeMask(); toast('问题点已更新，处理人 '+me()); await loadAll(); render(); return;
+      closeMask(); toast('问题点已更新，处理人 '+me()); await refresh(); return;
     }
   }catch(err){
     if(err.status===401){ showLogin(); return; }
@@ -883,14 +971,23 @@ document.addEventListener('change', async e=>{
     try{
       await uploadFiles(state.detailId, files.map(f=>({name:f.name, file:f})));
       toast('清单附件已上传');
-      await loadAll();
-      render();
+      await refresh();
     }catch(err){ toast(err.message || '上传失败'); }
+  }
+});
+
+document.addEventListener('change', e=>{
+  if(e.target.id==='pageSize'){
+    state.pageSize = Number(e.target.value) || 20;
+    state.pageNo = 1;
+    render();
   }
 });
 
 document.addEventListener('keydown', e=>{
   if(e.key==='Enter' && !$('loginPage').classList.contains('hidden')) tryLogin();
+  if(e.key==='Enter' && e.target.id==='pageJump') $('btnJump').click();
+  if(e.key==='Enter' && e.target.id==='kw') $('btnSearch').click();
 });
 
 (async function boot(){

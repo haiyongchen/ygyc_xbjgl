@@ -11,6 +11,7 @@ import mimetypes
 import os
 import re
 import secrets
+import shutil
 import socket
 import sqlite3
 import sys
@@ -253,8 +254,13 @@ def init_db() -> None:
                   user TEXT NOT NULL,
                   action TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS demand_id_seq (
+                  day TEXT PRIMARY KEY,
+                  seq INTEGER NOT NULL
+                );
                 """
             )
+            seed_demand_seq(conn)
             conn.commit()
         finally:
             conn.close()
@@ -267,6 +273,35 @@ def add_log(conn: sqlite3.Connection, kind: str, rec_id: str, user: str, action:
     )
 
 
+def demand_seq_parts(demand_id: str) -> tuple[str, int] | None:
+    if not demand_id.startswith("XQ") or len(demand_id) < 11:
+        return None
+    day, tail = demand_id[2:10], demand_id[10:]
+    if not day.isdigit() or not tail.isdigit():
+        return None
+    return day, int(tail)
+
+
+def remember_demand_seq(conn: sqlite3.Connection, day: str, seq: int) -> None:
+    conn.execute(
+        """INSERT INTO demand_id_seq(day, seq) VALUES(?,?)
+           ON CONFLICT(day) DO UPDATE SET seq=MAX(demand_id_seq.seq, excluded.seq)""",
+        (day, seq),
+    )
+
+
+def seed_demand_seq(conn: sqlite3.Connection) -> None:
+    """Keep the highest demand number already issued, including numbers later deleted."""
+    best: dict[str, int] = {}
+    for row in conn.execute("SELECT id FROM demands WHERE id LIKE 'XQ%'"):
+        parts = demand_seq_parts(row["id"])
+        if parts:
+            day, seq = parts
+            best[day] = max(best.get(day, 0), seq)
+    for day, seq in best.items():
+        remember_demand_seq(conn, day, seq)
+
+
 def next_id(conn: sqlite3.Connection, table: str, prefix: str) -> str:
     day = now_dt().strftime("%Y%m%d")
     like = f"{prefix}{day}%"
@@ -277,6 +312,62 @@ def next_id(conn: sqlite3.Connection, table: str, prefix: str) -> str:
         if tail.isdigit():
             seq = int(tail) + 1
     return f"{prefix}{day}{seq:03d}"
+
+
+def next_demand_id(conn: sqlite3.Connection) -> str:
+    day = now_dt().strftime("%Y%m%d")
+    like = f"XQ{day}%"
+    row = conn.execute("SELECT id FROM demands WHERE id LIKE ? ORDER BY id DESC LIMIT 1", (like,)).fetchone()
+    existing = 0
+    if row:
+        parts = demand_seq_parts(row["id"])
+        if parts:
+            existing = parts[1]
+    stored_row = conn.execute("SELECT seq FROM demand_id_seq WHERE day=?", (day,)).fetchone()
+    stored = stored_row["seq"] if stored_row else 0
+    seq = max(existing, stored) + 1
+    remember_demand_seq(conn, day, seq)
+    return f"XQ{day}{seq:03d}"
+
+
+PAGE_SIZES = (20, 50, 100)
+
+
+def like_text(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def page_args(parsed) -> tuple[int, int, bool, str]:
+    query = parse_qs(parsed.query)
+    raw_size = (query.get("size") or ["20"])[0]
+    size = int(raw_size) if raw_size.isdigit() and int(raw_size) in PAGE_SIZES else 20
+    raw_page = (query.get("page") or ["1"])[0]
+    page = int(raw_page) if raw_page.isdigit() and int(raw_page) > 0 else 1
+    mine = (query.get("mine") or ["0"])[0] == "1"
+    keyword = (query.get("kw") or [""])[0].strip()
+    return page, size, mine, keyword
+
+
+def page_window(total: int, page: int, size: int) -> tuple[int, int, int]:
+    pages = max(1, (total + size - 1) // size) if total else 1
+    if page > pages:
+        page = pages
+    return page, pages, (page - 1) * size
+
+
+def remove_attachment_dir(demand_id: str) -> str:
+    """Remove data/attachments/<demand id>/. Return an empty string on success."""
+    folder = (ATTACH_DIR / demand_id).resolve()
+    root = ATTACH_DIR.resolve()
+    if folder.parent != root:
+        return "附件目录不在允许的位置"
+    if not folder.exists():
+        return ""
+    try:
+        shutil.rmtree(folder)
+    except OSError as e:
+        return str(e)
+    return ""
 
 
 def next_issue_id(conn: sqlite3.Connection) -> str:
@@ -642,10 +733,16 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"ok": True, "zones": [z["name"] for z in load_zones()["zones"]]})
         if path == "/api/bootstrap" and method == "GET":
             return self.api_bootstrap(conn, user)
+        if path == "/api/demands" and method == "GET":
+            return self.api_list_demands(conn, user, parsed)
         if path == "/api/demands" and method == "POST":
             return self.api_create_demand(conn, user)
+        if path == "/api/abnormals" and method == "GET":
+            return self.api_list_abnormals(conn, user, parsed)
         if path == "/api/abnormals" and method == "POST":
             return self.api_create_abnormal(conn, user)
+        if path == "/api/issues" and method == "GET":
+            return self.api_list_issues(conn, user, parsed)
         if path == "/api/issues" and method == "POST":
             return self.api_create_issue(conn, user)
         if path == "/api/stats" and method == "GET":
@@ -658,6 +755,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.api_get_demand(conn, demand_id)
             if method == "PUT":
                 return self.api_update_demand(conn, user, demand_id)
+            if method == "DELETE":
+                return self.api_delete_demand(conn, user, demand_id)
 
         m = re.fullmatch(r"/api/demands/([^/]+)/quotes", path)
         if m and method == "POST":
@@ -741,10 +840,99 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json({"ok": True}, extra_headers=[("Set-Cookie", cookie)])
 
     def api_bootstrap(self, conn, user):
-        demands = [demand_dict(conn, r) for r in conn.execute("SELECT * FROM demands ORDER BY time DESC, id DESC")]
-        abnormals = [abnormal_dict(conn, r) for r in conn.execute("SELECT * FROM abnormals ORDER BY date DESC, id DESC")]
-        issues = [issue_dict(conn, r) for r in conn.execute("SELECT * FROM issues ORDER BY id DESC")]
-        self.send_json({"ok": True, "user": row_user(user), "demands": demands, "abnormals": abnormals, "issues": issues})
+        counts = {
+            "demands": conn.execute("SELECT COUNT(*) AS n FROM demands").fetchone()["n"],
+            "abnormalOpen": conn.execute("SELECT COUNT(*) AS n FROM abnormals WHERE status<>'已闭环'").fetchone()["n"],
+            "issueRepeat": conn.execute("SELECT COUNT(*) AS n FROM issues WHERE repeat='是'").fetchone()["n"],
+        }
+        self.send_json({"ok": True, "user": row_user(user), "counts": counts})
+
+    def api_list_demands(self, conn, user, parsed):
+        page, size, mine, keyword = page_args(parsed)
+        query = parse_qs(parsed.query)
+        typ = (query.get("type") or [""])[0].strip()
+        where = []
+        args: list = []
+        if mine:
+            where.append("(CASE WHEN owner<>'' THEN owner ELSE getter END)=?")
+            args.append(user["label"])
+        if typ and typ != "全部":
+            where.append("type=?")
+            args.append(typ)
+        if keyword:
+            where.append("(id LIKE ? ESCAPE '\\' OR goods LIKE ? ESCAPE '\\' OR unit LIKE ? ESCAPE '\\' OR getter LIKE ? ESCAPE '\\' OR zone LIKE ? ESCAPE '\\')")
+            like = "%" + like_text(keyword) + "%"
+            args.extend([like, like, like, like, like])
+        clause = (" WHERE " + " AND ".join(where)) if where else ""
+        total = conn.execute("SELECT COUNT(*) AS n FROM demands" + clause, args).fetchone()["n"]
+        page, pages, offset = page_window(total, page, size)
+        rows = conn.execute(
+            "SELECT * FROM demands" + clause + " ORDER BY time DESC, id DESC LIMIT ? OFFSET ?",
+            [*args, size, offset],
+        ).fetchall()
+        type_where = []
+        type_args: list = []
+        if mine:
+            type_where.append("(CASE WHEN owner<>'' THEN owner ELSE getter END)=?")
+            type_args.append(user["label"])
+        if keyword:
+            type_where.append("(id LIKE ? ESCAPE '\\' OR goods LIKE ? ESCAPE '\\' OR unit LIKE ? ESCAPE '\\' OR getter LIKE ? ESCAPE '\\' OR zone LIKE ? ESCAPE '\\')")
+            like = "%" + like_text(keyword) + "%"
+            type_args.extend([like, like, like, like, like])
+        type_clause = (" WHERE " + " AND ".join(type_where)) if type_where else ""
+        type_counts = {"全部": conn.execute("SELECT COUNT(*) AS n FROM demands" + type_clause, type_args).fetchone()["n"]}
+        for name in TYPES:
+            type_counts[name] = conn.execute(
+                "SELECT COUNT(*) AS n FROM demands" + type_clause + (" AND " if type_clause else " WHERE ") + "type=?",
+                [*type_args, name],
+            ).fetchone()["n"]
+        self.send_json({
+            "ok": True,
+            "items": [demand_dict(conn, row) for row in rows],
+            "total": total,
+            "page": page,
+            "pages": pages,
+            "size": size,
+            "typeCounts": type_counts,
+        })
+
+    def api_list_abnormals(self, conn, user, parsed):
+        page, size, mine, _keyword = page_args(parsed)
+        where = " WHERE owner=?" if mine else ""
+        args: list = [user["label"]] if mine else []
+        total = conn.execute("SELECT COUNT(*) AS n FROM abnormals" + where, args).fetchone()["n"]
+        page, pages, offset = page_window(total, page, size)
+        rows = conn.execute(
+            "SELECT * FROM abnormals" + where + " ORDER BY date DESC, id DESC LIMIT ? OFFSET ?",
+            [*args, size, offset],
+        ).fetchall()
+        self.send_json({
+            "ok": True,
+            "items": [abnormal_dict(conn, row) for row in rows],
+            "total": total,
+            "page": page,
+            "pages": pages,
+            "size": size,
+        })
+
+    def api_list_issues(self, conn, user, parsed):
+        page, size, mine, _keyword = page_args(parsed)
+        where = " WHERE owner=?" if mine else ""
+        args: list = [user["label"]] if mine else []
+        total = conn.execute("SELECT COUNT(*) AS n FROM issues" + where, args).fetchone()["n"]
+        page, pages, offset = page_window(total, page, size)
+        rows = conn.execute(
+            "SELECT * FROM issues" + where + " ORDER BY id DESC LIMIT ? OFFSET ?",
+            [*args, size, offset],
+        ).fetchall()
+        self.send_json({
+            "ok": True,
+            "items": [issue_dict(conn, row) for row in rows],
+            "total": total,
+            "page": page,
+            "pages": pages,
+            "size": size,
+        })
 
     def api_get_demand(self, conn, demand_id):
         row = conn.execute("SELECT * FROM demands WHERE id=?", (demand_id,)).fetchone()
@@ -779,7 +967,7 @@ class Handler(BaseHTTPRequestHandler):
     def api_create_demand(self, conn, user):
         data = self.read_json()
         fields = self.demand_fields(data)
-        demand_id = next_id(conn, "demands", "XQ")
+        demand_id = next_demand_id(conn)
         label = user["label"]
         local = ""
         if fields["type"] == "本地供应商增品":
@@ -837,6 +1025,28 @@ class Handler(BaseHTTPRequestHandler):
         add_log(conn, "demand", demand_id, user["label"], "编辑主单")
         row = conn.execute("SELECT * FROM demands WHERE id=?", (demand_id,)).fetchone()
         self.send_json({"ok": True, "demand": demand_dict(conn, row)})
+
+    def api_delete_demand(self, conn, user, demand_id):
+        row = conn.execute("SELECT * FROM demands WHERE id=?", (demand_id,)).fetchone()
+        if not row:
+            return self.send_error_json("需求单不存在", 404)
+        parts = demand_seq_parts(row["id"])
+        if parts:
+            remember_demand_seq(conn, parts[0], parts[1])
+        conn.execute("DELETE FROM attachments WHERE demand_id=?", (demand_id,))
+        conn.execute("DELETE FROM quotes WHERE demand_id=?", (demand_id,))
+        conn.execute("DELETE FROM demands WHERE id=?", (demand_id,))
+        add_log(conn, "demand", demand_id, user["label"], "删除需求单")
+        # Commit before touching files. A later file error must not roll the demand back
+        # into a half-deleted state, and a failed commit must leave the files in place.
+        conn.commit()
+        problem = remove_attachment_dir(demand_id)
+        if problem:
+            return self.send_json({
+                "ok": True,
+                "warning": "需求单已删除，但附件目录未能删除：" + problem,
+            })
+        self.send_json({"ok": True})
 
     def api_add_quote(self, conn, user, demand_id):
         row = conn.execute("SELECT * FROM demands WHERE id=?", (demand_id,)).fetchone()
