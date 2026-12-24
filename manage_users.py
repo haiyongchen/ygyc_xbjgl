@@ -101,6 +101,7 @@ def set_password(account: str) -> None:
 
 
 def main() -> None:
+    server.setup_output()
     parser = argparse.ArgumentParser(description="运营账号和密码")
     sub = parser.add_subparsers(dest="cmd", required=True)
     ensure = sub.add_parser("ensure-operators", help="若三个运营账号不存在则创建，并写出初始密码文件")
