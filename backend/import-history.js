@@ -1,3 +1,4 @@
+import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate'
 import read, { readSheetNames } from 'read-excel-file/node'
 import { parseArgs } from 'node:util'
 import fs from 'node:fs'
@@ -5,6 +6,7 @@ import path from 'node:path'
 import { get, all, run, transaction, zones, nextId, log, insert } from './db.js'
 const { values: args } = parseArgs({
   options: {
+    year: { type: 'string' },
     old: { type: 'string' },
     new: { type: 'string' },
     report: { type: 'string' },
@@ -14,6 +16,10 @@ if (!args.old || !args.new)
   throw Error('请指定 --new 新表.xlsx --old 旧表.xlsx')
 const report = {
   tabs: {},
+  assumedYear: args.year,
+  normalizedDates: [],
+  skippedRows: [],
+  emptyStringCells: 0,
   aliases: Object.create(null),
   keptZones: Object.create(null),
 }
@@ -260,6 +266,7 @@ function importSheet({ name, old, rows, file }) {
   for (const group of groups)
     try {
       if (!allowed) skip('示例清单、信息不足或不在导入范围')
+      normalizeDates(name, old, group)
       const [table, row, quotes = []] = parseGroup(name, old, group)
       const source_key = [
         old ? 'old' : 'new',
@@ -287,21 +294,105 @@ function importSheet({ name, old, rows, file }) {
       tab.entered += group.length
     } catch (e) {
       if (!e.skip) throw e
+      report.skippedRows.push({
+        sheet: name,
+        rows: group.map((r) => r.index),
+        reason: e.message,
+      })
       tab.skipped += group.length
       tab.reasons[e.message] = (tab.reasons[e.message] || 0) + group.length
     }
 }
+if (args.year && !/^20\d{2}$/.test(args.year)) throw Error('请指定四位年份')
+
+// 腾讯文档导出时可能给空白单元格设置了共享字符串类型，却没有相应索引。
+function workbook(file) {
+  const bytes = fs.readFileSync(file)
+  const entries = unzipSync(bytes)
+  let changed = false
+  for (const key of Object.keys(entries)) {
+    if (!/^xl\/worksheets\/sheet\d+\.xml$/.test(key)) continue
+    const xml = strFromU8(entries[key])
+    const clean = xml.replace(/<c\b[^>]*\st="s"[^>]*\/>/g, (tag) => {
+      report.emptyStringCells++
+      return tag.replace(/\st="s"/, '')
+    })
+    if (clean !== xml) {
+      changed = true
+      entries[key] = strToU8(clean)
+    }
+  }
+  return changed ? Buffer.from(zipSync(entries, { level: 1 })) : bytes
+}
+function normalizeDates(name, old, group) {
+  const row = group[0],
+    h = row.cells
+  const cols = name.includes('异常')
+    ? old
+      ? [0]
+      : [1, 13]
+    : name.includes('问题')
+      ? []
+      : old
+        ? name === '电商增参商品'
+          ? [0, 12]
+          : [0]
+        : name.includes('单个')
+          ? [0, 17]
+          : [0]
+  for (const col of cols) {
+    const original = h[col]
+    if (!original) continue
+    let normalized = original,
+      assumed = false
+    if (/^(4\d{4})(\.\d+)?$/.test(original)) {
+      normalized = new Date(
+        Math.round((Number(original) - 25569) * 86400) * 1000,
+      )
+        .toISOString()
+        .slice(0, 16)
+        .replace('T', ' ')
+        .replace(/ 00:00$/, '')
+    } else if (old) {
+      const m = original.match(
+        /^(?:(20\d\d)[./年-])?(\d{1,2})[-./月](\d{1,2})日?(?:\s+(\d{1,2}[:：]\d\d))?\s*(?:[\u4e00-\u9fff]{2,4})?$/,
+      )
+      if (m && (m[1] || args.year)) {
+        assumed = !m[1]
+        normalized =
+          (m[1] || args.year) +
+          '-' +
+          m[2] +
+          '-' +
+          m[3] +
+          (m[4] ? ' ' + m[4] : '')
+      }
+    }
+    if (normalized !== original) {
+      h[col] = date(normalized)
+      report.normalizedDates.push({
+        sheet: name,
+        row: row.index,
+        column: col + 1,
+        original,
+        value: h[col],
+        assumedYear: assumed,
+      })
+    }
+  }
+}
 const sheets = []
 for (const old of [false, true]) {
   const file = old ? args.old : args.new
-  for (const name of await readSheetNames(file)) {
+  const bytes = workbook(file)
+  for (const name of await readSheetNames(bytes)) {
     const headers =
       old && name === '商品问题'
         ? 0
         : old && name === '本地供应商增参商品'
           ? 2
           : 1
-    const raw = await read(file, { sheet: name, trim: false })
+    const raw = await read(bytes, { sheet: name, trim: false })
     const rows = raw
       .map((r, i) => ({
         index: i + 1,

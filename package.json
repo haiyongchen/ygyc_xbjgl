@@ -16,6 +16,7 @@
   "dependencies": {
     "@lucide/vue": "^1.96.0",
     "@primeuix/themes": "^3.1.1",
+    "fflate": "^0.7.5",
     "primevue": "^4.5.5",
     "read-excel-file": "^5.8.8",
     "vue": "^3.5.48"
