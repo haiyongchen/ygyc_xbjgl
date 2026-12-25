@@ -1,4 +1,8 @@
 <script setup>
+import AbnormalFiles from './components/AbnormalFiles.vue'
+const FilePreview = defineAsyncComponent(
+  () => import('./components/FilePreview.vue'),
+)
 import { defineAsyncComponent } from 'vue'
 const BusinessDate = defineAsyncComponent(
   () => import('./components/BusinessDate.vue'),
@@ -89,5 +93,9 @@ onUnmounted(() => dispose?.())
       with-time
     />
   </Teleport>
+  <Teleport v-if="ui.abFiles" :to="ui.abFiles.target"
+    ><AbnormalFiles
+  /></Teleport>
+  <FilePreview v-if="ui.preview && ui.user" />
   <RecordEditor v-if="ui.editor && ui.user" />
 </template>

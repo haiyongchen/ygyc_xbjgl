@@ -14,6 +14,7 @@ import {
   api,
   uploadFiles,
   downloadAttach,
+  previewFile,
   finishRecord,
 } from '../operations'
 
@@ -271,6 +272,14 @@ async function save() {
         <Button
           link
           :label="a.name"
+          @click="previewFile(a, 'demands', id)"
+        /><Button
+          link
+          label="预览"
+          @click="previewFile(a, 'demands', id)"
+        /><Button
+          link
+          label="下载"
           @click="downloadAttach(id, a.id, a.name)"
         /><Button
           text
@@ -281,8 +290,11 @@ async function save() {
         /></Button>
       </div>
       <div class="file-row" v-for="(a, i) in drafts" :key="i">
-        {{ a.name
-        }}<Button text aria-label="移除待上传附件" @click="drafts.splice(i, 1)"
+        <span>{{ a.name }}</span><Button
+          link
+          label="预览"
+          @click="previewFile(a)"
+        /><Button text aria-label="移除待上传附件" @click="drafts.splice(i, 1)"
           ><X :size="16"
         /></Button>
       </div>

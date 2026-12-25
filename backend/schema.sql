@@ -104,3 +104,14 @@ CREATE TABLE IF NOT EXISTS demand_id_seq (
   day TEXT PRIMARY KEY,
   seq INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS abnormal_attachments (
+  id INTEGER PRIMARY KEY,
+  abnormal_id TEXT NOT NULL REFERENCES abnormals(id) ON DELETE CASCADE,
+  filename TEXT NOT NULL,
+  stored_name TEXT NOT NULL UNIQUE,
+  size INTEGER NOT NULL,
+  uploaded_by TEXT NOT NULL,
+  uploaded_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS abnormal_file_lookup ON abnormal_attachments(abnormal_id);

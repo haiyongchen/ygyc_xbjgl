@@ -75,12 +75,39 @@ test('隔离数据库业务流程', async (t) => {
   assert.notEqual('demands/' + (await create('增参清单')), l)
   const local = 'demands/' + (await create('本地供应商增品'))
   await api(local + '/local', { sup: 'B', sale: '80' })
-  const a = (await api('abnormals', { sup: 'A' })).abnormal
-  await api('abnormals/' + a.id, { status: '已闭环' }, 'PUT')
+  const abnormalForm = new FormData()
+  abnormalForm.append('record', JSON.stringify({ id: '订单/01', sup: 'A' }))
+  abnormalForm.append('files', new Blob(['file1']), '照片.png')
+  abnormalForm.append('files', new Blob(['file2']), '清单.xlsx')
+  const a = (await api('abnormals', abnormalForm)).abnormal
+  const url = 'abnormals/' + encodeURIComponent(a.id)
+  assert.equal(a.attachments.length, 2)
+  const download = url + '/attachments/' + a.attachments[0].id
+  assert.equal(await api(download), 'file1')
+  const other = (await api('abnormals', { id: 'other' })).abnormal
+  await api(
+    'abnormals/' + other.id + '/attachments/' + a.attachments[0].id,
+    undefined,
+    'GET',
+    404,
+  )
+  const extra = new FormData()
+  extra.append('record', JSON.stringify({ plan: '补充凭证' }))
+  extra.append('files', new Blob(['third']), '凭证.txt')
+  assert.equal((await api(url, extra, 'PUT')).abnormal.attachments.length, 3)
+  await api(
+    'abnormals',
+    { id: 'invalid', uploads: [{ name: 'x', bytes: 'bad' }] },
+    'POST',
+    400,
+  )
+  assert.equal((await api('abnormals')).total, 2)
+  await api(url, { status: '已闭环' }, 'PUT')
   const i = (await api('issues', { sup: 'B' })).issue
   await api('issues/' + i.id, { repeat: '是' }, 'PUT')
   assert.equal((await api('bootstrap')).counts.issueRepeat, 1)
   assert.equal((await api('demands?mine=1&kw=纸')).total, 3)
   await api('logout', {})
   await api('me', undefined, 'GET', 401)
+  await api(download, undefined, 'GET', 401)
 })

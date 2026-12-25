@@ -159,7 +159,7 @@ function attachItems(saved, drafts, removable, demandId){
   return `<ul class="attach-list">${files.map(f=>`<li>
     <span class="name">${esc(f.name)}</span>
     <span class="muted">${fileSize(f.size||0)}</span>
-    ${f.id?`<button class="btn link" data-dl-id="${f.id}" data-demand="${esc(demandId||'')}">下载</button>`:`<span class="muted small">保存后可下载</span>`}
+    ${f.id?`<button class="btn link" data-preview-id="${f.id}">预览</button><button class="btn link" data-dl-id="${f.id}" data-demand="${esc(demandId||'')}">下载</button>`:`<span class="muted small">保存后可下载</span>`}
     ${removable?(f.draft?`<button class="btn link" data-rm-draft="${f.draftIndex}">移除</button>`:`<button class="btn link" data-rm-saved="${f.id}">移除</button>`):''}
   </li>`).join('')}</ul>`;
 }
@@ -354,11 +354,31 @@ async function renderStat(version){
   ui.html = ''
 }
 
-function openMask(html){$('dialog').classList.remove('narrow'); $('dialog').innerHTML=html;
+export function attachmentUrl(kind,id,fileId){
+ return appUrl('/api/'+kind+'/'+encodeURIComponent(id)+'/attachments/'+fileId)
+}
+export function previewFile(file,kind,id){ ui.preview={file,kind,id} }
+async function saveAbnormal(button,fields){
+ const id=button.dataset.id
+ const box=ui.abFiles
+ const body=new FormData()
+ body.append('record',JSON.stringify(fields))
+ for(const file of box.drafts)body.append('files',file,file.name)
+ button.disabled=true
+ try{
+   await api('/api/abnormals'+(id?'/'+encodeURIComponent(id):''),{method:id?'PUT':'POST',body})
+   closeMask()
+   toast(id?'异常订单已更新':'异常订单已登记')
+   await refresh()
+ }finally{button.disabled=false}
+}
+function openMask(html,order){$('dialog').classList.remove('narrow'); $('dialog').innerHTML=html;
   const target=$('dialog').querySelector('[data-date-input]')
   ui.legacyDate=target?{target,id:target.dataset.dateInput,label:target.dataset.label,value:target.dataset.value}:null;
+  const files=$('dialog').querySelector('[data-ab-files]')
+  ui.abFiles=files?{target:files,id:order?.id,saved:order?.attachments||[],drafts:[]}:null
    $('mask').classList.add('show')}
-function closeMask(){ui.legacyDate=null;$('mask').classList.remove('show'); $('dialog').classList.remove('narrow')}
+function closeMask(){ui.preview=null;ui.abFiles=null;ui.legacyDate=null;$('mask').classList.remove('show'); $('dialog').classList.remove('narrow')}
 
 function confirmDeleteDemand(id){
   openMask(`<h3>删除需求单</h3>
@@ -420,6 +440,7 @@ function listen(target,type,fn){target.addEventListener(type,fn,{signal:controll
 listen(document,'click', async e=>{
   const t=e.target.closest('button');
   if(e.target.id==='mask'){
+    if(ui.abFiles)return
     closeMask()
     return
   }
@@ -435,6 +456,11 @@ listen(document,'click', async e=>{
     if(t.id==='btnPickDetailFile'){ $('detailFilesInput').click(); return }
 
     if(t.id==='btnLogout'){ await api('/api/logout', {method:'POST', body:{}}); showLogin(); return }
+    if(t.dataset.previewId){
+      const file=detailDemand?.attachments.find(a=>String(a.id)===t.dataset.previewId)
+      if(file)previewFile(file,'demands',detailDemand.id)
+      return
+    }
     if(t.dataset.dlId){
       const demandId = t.dataset.demand || state.detailId;
       const d = (detailDemand && detailDemand.id===demandId) ? detailDemand : demands.find(x=>x.id===demandId);
@@ -552,7 +578,7 @@ listen(document,'click', async e=>{
         <div class="full"><label>问题详情</label><input id="a_detail"></div>
         <div class="full"><label>处理方案</label><input id="a_plan"></div>
         </div></div>
-      </div><div class="ft"><button class="btn" data-close>取消</button><button class="btn primary" id="saveAb">保存</button></div>`);
+      <div data-ab-files></div></div><div class="ft"><button class="btn" data-close>取消</button><button class="btn primary" id="saveAb">保存</button></div>`);
       return;
     }
     if(t.id==='saveAb'){
@@ -560,11 +586,10 @@ listen(document,'click', async e=>{
         toast('专区请从清单中选择');
         return;
       }
-      await api('/api/abnormals', {method:'POST', body:{
+      await saveAbnormal(t,{
         id:$('a_id').value, date:readDateField('a_date'), zone:$('a_zone').value, buyer:$('a_buyer').value,
         sup:$('a_sup').value, cat:$('a_cat').value, detail:$('a_detail').value, contact:$('a_contact').value, plan:$('a_plan').value
-      }});
-      closeMask(); toast('异常订单已登记，记在'+me()+'名下'); await refresh(); return;
+      });return;
     }
     if(t.dataset.ab){
       const a=abnormals.find(x=>x.id===t.dataset.ab);
@@ -582,16 +607,15 @@ listen(document,'click', async e=>{
           <div><label>是否升级</label><select id="ab_up"><option ${a.up==='否'?'selected':''}>否</option><option ${a.up==='是'?'selected':''}>是</option></select></div>
           ${dateField('ab_done', a.done, '完结日期')}
         </div></div>
-        <div class="form-sec"><h4>操作记录</h4>${logList(a)}</div>
+        <div data-ab-files></div><div class="form-sec"><h4>操作记录</h4>${logList(a)}</div>
         </div>
-        <div class="ft"><button class="btn" data-close>取消</button><button class="btn primary" id="saveAbEdit" data-id="${esc(a.id)}">保存</button></div>`);
+        <div class="ft"><button class="btn" data-close>取消</button><button class="btn primary" id="saveAbEdit" data-id="${esc(a.id)}">保存</button></div>`,a);
       return;
     }
     if(t.id==='saveAbEdit'){
-      await api('/api/abnormals/'+encodeURIComponent(t.dataset.id), {method:'PUT', body:{
+      await saveAbnormal(t,{
         plan:$('ab_plan').value, status:$('ab_status').value, up:$('ab_up').value, done:readDateField('ab_done')
-      }});
-      closeMask(); toast('异常订单已更新，处理人 '+me()); await refresh(); return;
+      });return;
     }
     if(t.id==='btnNewIs'){
       openMask(`<h3>登记电商问题点</h3><div class="bd">

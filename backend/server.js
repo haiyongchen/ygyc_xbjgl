@@ -87,7 +87,7 @@ async function body(req) {
     const form = await new Response(raw, {
       headers: { 'Content-Type': type },
     }).formData()
-    return Promise.all(
+    const files = await Promise.all(
       [...form.values()]
         .filter((f) => f instanceof File)
         .map(async (f) => ({
@@ -95,6 +95,11 @@ async function body(req) {
           bytes: Buffer.from(await f.arrayBuffer()),
         })),
     )
+    if (!form.has('record')) return files
+    const fields = JSON.parse(form.get('record'))
+    if (!fields || typeof fields !== 'object' || Array.isArray(fields))
+      fail('订单数据不正确')
+    return { ...fields, uploads: files }
   }
   if (!type.startsWith('application/json')) fail('需要 JSON', 415)
   const obj = JSON.parse(raw)

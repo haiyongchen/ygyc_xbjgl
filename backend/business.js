@@ -172,37 +172,49 @@ function filePath(a) {
     fail('附件路径错误')
   return file
 }
+function saveFiles(id, b, user, effects, abnormal) {
+  const dir = attachmentDir(abnormal ? 'abnormal-files' : id)
+  fs.mkdirSync(dir, { recursive: true })
+  const saved = []
+  for (const f of b) {
+    if (!Buffer.isBuffer(f.bytes) || f.bytes.length > 20 * 1024 * 1024)
+      fail('附件无效或超过20MB')
+    const filename =
+      path
+        .basename(f.name)
+        .replace(/[\\/:*?"<>|\x00-\x1f]/g, '_')
+        .slice(0, 180) || '附件'
+    const stored_name = token(),
+      file = path.join(dir, stored_name)
+    fs.writeFileSync(file, f.bytes, { flag: 'wx' })
+    effects.rollback.push(file)
+    const metadata = {
+      filename,
+      stored_name,
+
+      size: f.bytes.length,
+      uploaded_by: user,
+      uploaded_at: now(),
+    }
+    if (abnormal)
+      insert('abnormal_attachments', { ...metadata, abnormal_id: id })
+    else
+      insert('attachments', {
+        ...metadata,
+        demand_id: id,
+        storage_path: 'data/attachments/' + id + '/' + stored_name,
+      })
+    saved.push(filename)
+  }
+
+  return saved
+}
 function attachments(method, r, aid, b, user, effects) {
   const id = r.id
   if (r.type !== types[2]) fail('仅增参清单可管理附件')
   if (method === 'POST' && !aid) {
     if (!Array.isArray(b) || !b.length) fail('没有收到文件')
-    const dir = attachmentDir(id)
-    fs.mkdirSync(dir, { recursive: true })
-    const saved = []
-    for (const f of b) {
-      if (!Buffer.isBuffer(f.bytes) || f.bytes.length > 20 * 1024 * 1024)
-        fail('附件无效或超过20MB')
-      const filename =
-        path
-          .basename(f.name)
-          .replace(/[\\/:*?"<>|\x00-\x1f]/g, '_')
-          .slice(0, 180) || '附件'
-      const stored_name = token(),
-        file = path.join(dir, stored_name)
-      fs.writeFileSync(file, f.bytes, { flag: 'wx' })
-      effects.rollback.push(file)
-      insert('attachments', {
-        demand_id: id,
-        filename,
-        stored_name,
-        storage_path: 'data/attachments/' + id + '/' + stored_name,
-        size: f.bytes.length,
-        uploaded_by: user,
-        uploaded_at: now(),
-      })
-      saved.push(filename)
-    }
+    const saved = saveFiles(id, b, user, effects, false)
     log('demand', id, user, '上传清单附件 ' + saved.join('、'))
   } else {
     const a = get(
@@ -263,6 +275,22 @@ export function business(method, url, q, b, user, effects) {
   } else {
     const r = lookup()
     if (!r) fail('记录不存在', 404)
+    if (
+      table === 'abnormals' &&
+      op === 'attachments' &&
+      method === 'GET' &&
+      aid
+    ) {
+      const a = get(
+        'SELECT filename,stored_name FROM abnormal_attachments WHERE abnormal_id=? AND id=?',
+        id,
+        aid,
+      )
+      if (!a) fail('附件不存在', 404)
+      const file = filePath({ ...a, demand_id: 'abnormal-files' })
+      if (!fs.existsSync(file)) fail('附件不存在', 404)
+      return { file, filename: a.filename }
+    }
     if (op && table === 'demands' && op === 'attachments') {
       const download = attachments(method, r, aid, b, user, effects)
       if (download) return download
@@ -305,6 +333,10 @@ export function business(method, url, q, b, user, effects) {
           status,
       )
     } else if (method !== 'GET' || table !== 'demands') fail('方法不支持', 405)
+  }
+  if (table === 'abnormals' && Array.isArray(b.uploads) && b.uploads.length) {
+    const names = saveFiles(id, b.uploads, user, effects, true)
+    log(kind, id, user, '上传异常订单附件 ' + names.join('、'))
   }
   return { [kind]: view(table, lookup()) }
 }

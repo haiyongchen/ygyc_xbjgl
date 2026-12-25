@@ -107,6 +107,17 @@ if (action === 'ensure-operators') {
             if (path.dirname(file) !== dir) throw Error('附件路径错误')
             files.push(file)
           }
+        if (table === 'abnormals') {
+          const dir = attachmentDir('abnormal-files')
+          for (const row of all(
+            'select stored_name from abnormal_attachments where abnormal_id=?',
+            id,
+          )) {
+            const file = path.join(dir, row.stored_name)
+            if (path.dirname(file) !== dir) throw Error('附件路径错误')
+            files.push(file)
+          }
+        }
         run(
           'delete from logs where kind=? and rec_id=?',
           table.slice(0, -1),

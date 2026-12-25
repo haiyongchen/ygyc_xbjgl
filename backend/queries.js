@@ -18,6 +18,11 @@ export function view(table, row) {
     table.slice(0, -1),
     row.id,
   )
+  if (table === 'abnormals')
+    item.attachments = all(
+      'select id,filename as name,size,uploaded_by as uploadedBy,uploaded_at as uploadedAt from abnormal_attachments where abnormal_id=? order by id',
+      row.id,
+    )
   if (table === 'issues') item.order = order_id
   if (table === 'demands')
     Object.assign(item, {
