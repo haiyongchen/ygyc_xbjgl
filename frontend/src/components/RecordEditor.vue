@@ -5,7 +5,7 @@ import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
 import InputNumber from 'primevue/inputnumber'
 import Select from 'primevue/select'
-import DatePicker from 'primevue/datepicker'
+import BusinessDate from './BusinessDate.vue'
 import Message from 'primevue/message'
 import { Paperclip, X } from '@lucide/vue'
 import {
@@ -33,14 +33,6 @@ const f = reactive(
     ? { stock: '有货', push: '否' }
     : { type: '增参单个', real: '真实需求', urgency: '普通', ...record },
 )
-const originalDate = record.due || ''
-const dateOnly = ref(originalDate.length === 10)
-if (!quote)
-  f.due = originalDate
-    ? new Date(
-        originalDate.replace(' ', 'T') + (dateOnly.value ? 'T00:00' : ''),
-      )
-    : null
 for (const k of ['budget', 'qty', 'price', 'before', 'after'])
   f[k] = f[k] === '' || f[k] == null ? null : Number(f[k])
 const fieldId = (k) =>
@@ -107,18 +99,6 @@ const groups = computed(() =>
           : []),
       ],
 )
-function formatDate(date) {
-  if (!date) return ''
-  const pad = (n) => String(n).padStart(2, '0')
-  const day = [
-    date.getFullYear(),
-    pad(date.getMonth() + 1),
-    pad(date.getDate()),
-  ].join('-')
-  return dateOnly.value
-    ? day
-    : day + ' ' + pad(date.getHours()) + ':' + pad(date.getMinutes())
-}
 function removeSaved(i) {
   removed.value.push(saved.value[i].id)
   saved.value.splice(i, 1)
@@ -147,8 +127,7 @@ async function save() {
   for (const [, fields] of groups.value)
     for (const [key, , kind] of fields) {
       if (kind === 'readonly') continue
-      body[key] =
-        kind === 'date' ? formatDate(f[key]) : String(f[key] ?? '').trim()
+      body[key] = String(f[key] ?? '').trim()
     }
   if (!quote && f.type !== '同参议价' && record.type === f.type) {
     for (const k of ['origin', 'before', 'after']) body[k] = record[k] ?? ''
@@ -250,20 +229,11 @@ async function save() {
             placeholder="请输入"
             fluid
           />
-          <DatePicker
+          <BusinessDate
             v-else-if="kind === 'date'"
-            :inputId="fieldId(k)"
+            :input-id="fieldId(k)"
+            :label="label"
             v-model="f[k]"
-            @update:modelValue="dateOnly = false"
-            showIcon
-            iconDisplay="input"
-            showTime
-            hourFormat="24"
-            dateFormat="yy-mm-dd"
-            showButtonBar
-            :manualInput="false"
-            placeholder="选择日期和时间"
-            fluid
           />
           <InputText
             v-else-if="kind === 'readonly'"
@@ -280,9 +250,6 @@ async function save() {
             :invalid="k === 'goods' && !!error && !f.goods?.trim()"
             fluid
           />
-          <small v-if="dateOnly && k === 'due'"
-            >原记录仅有日期，未修改时保留原值</small
-          >
         </div>
       </div>
     </section>

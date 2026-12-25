@@ -1,5 +1,8 @@
 <script setup>
 import { defineAsyncComponent } from 'vue'
+const BusinessDate = defineAsyncComponent(
+  () => import('./components/BusinessDate.vue'),
+)
 const RecordEditor = defineAsyncComponent(
   () => import('./components/RecordEditor.vue'),
 )
@@ -77,5 +80,14 @@ onUnmounted(() => dispose?.())
   </div>
   <div class="mask" id="mask"><div class="dialog" id="dialog"></div></div>
   <div class="toast" id="toast"></div>
+  <Teleport v-if="ui.legacyDate" :to="ui.legacyDate.target">
+    <BusinessDate
+      :key="ui.legacyDate.id"
+      v-model="ui.legacyDate.value"
+      :input-id="ui.legacyDate.id"
+      :label="ui.legacyDate.label"
+      with-time
+    />
+  </Teleport>
   <RecordEditor v-if="ui.editor && ui.user" />
 </template>

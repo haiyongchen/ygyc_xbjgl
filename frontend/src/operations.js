@@ -116,13 +116,6 @@ async function refresh(){
   await loadAll();
   await render();
 }
-function toLocalInput(value){
-  const m = String(value||'').match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})/);
-  return m ? `${m[1]}T${m[2]}` : '';
-}
-function fromLocalInput(value){
-  return String(value||'').replace('T',' ').slice(0,16);
-}
 function isNumberText(value){
   const text = String(value||'').trim();
   return !text || /^\d+(?:\.\d+)?$/.test(text);
@@ -137,16 +130,11 @@ function amountField(id, value, label){
   return `<div><label>${label}（元）</label><div class="unit"><input id="${id}" inputmode="decimal" value="${esc(value||'')}"><span>元</span></div></div>`;
 }
 function dateField(id, value, label){
-  const raw = String(value||'');
-  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(raw);
-  return `<div><label>${label}</label><input id="${id}" type="datetime-local" value="${esc(toLocalInput(raw))}" data-original="${esc(raw)}">${dateOnly?`<span class="date-note">原记录只有日期 ${esc(raw)}，未补时间</span>`:''}</div>`;
+  return `<div><label for="${id}">${esc(label)}</label><div data-date-input="${id}" data-label="${esc(label)}" data-value="${esc(value)}"></div></div>`
 }
 function readDateField(id){
-  const el = $(id);
-  const picked = fromLocalInput(el.value);
-  if(picked) return picked;
-  const original = el.dataset.original || '';
-  return /^\d{4}-\d{2}-\d{2}$/.test(original) ? original : '';
+  if(ui.legacyDate?.id !== id) throw Error('日期控件加载中')
+  return ui.legacyDate.value
 }
 function fillZoneMenu(id, keyword){
   const menu = document.querySelector(`[data-zone-menu="${id}"]`);
@@ -366,8 +354,11 @@ async function renderStat(version){
   ui.html = ''
 }
 
-function openMask(html){$('dialog').classList.remove('narrow'); $('dialog').innerHTML=html; $('mask').classList.add('show')}
-function closeMask(){$('mask').classList.remove('show'); $('dialog').classList.remove('narrow')}
+function openMask(html){$('dialog').classList.remove('narrow'); $('dialog').innerHTML=html;
+  const target=$('dialog').querySelector('[data-date-input]')
+  ui.legacyDate=target?{target,id:target.dataset.dateInput,label:target.dataset.label,value:target.dataset.value}:null;
+   $('mask').classList.add('show')}
+function closeMask(){ui.legacyDate=null;$('mask').classList.remove('show'); $('dialog').classList.remove('narrow')}
 
 function confirmDeleteDemand(id){
   openMask(`<h3>删除需求单</h3>
