@@ -1,4 +1,4 @@
-import { reactive, nextTick } from 'vue'
+import { reactive } from 'vue'
 export const ui = reactive({editor:null,user:'',error:'',title:'',counts:{},list:null,stats:null,html:''})
 export const TYPES = ['同参议价','增参单个','增参清单','本地供应商增品'];
 const LIST_STEPS = ['联系电商新增商品','中资确认及zzsku赋码','电商商品编码映射','中资价格区间校验','推送对应专区','回传各专区链接'];
@@ -83,11 +83,7 @@ async function loadAll(){
   const zoneData = await api('/api/zones');
   zones = zoneData.zones || [];
 }
-async function loadCounts(){
-  const data = await api('/api/bootstrap');
-  currentUser = data.user || currentUser;
-  counts = data.counts || counts;
-}
+let renderVersion = 0
 function listQuery(){
   const params = new URLSearchParams({
     page: String(state.pageNo),
@@ -100,9 +96,15 @@ function listQuery(){
   }
   return params.toString();
 }
-async function loadList(){
+async function loadList(version){
   const path = state.page==='abnormal' ? '/api/abnormals' : state.page==='issue' ? '/api/issues' : '/api/demands';
-  const data = await api(path + '?' + listQuery());
+  const [summary, data] = await Promise.all([
+    api('/api/bootstrap'),
+    api(path + '?' + listQuery())
+  ])
+  if(version !== renderVersion) return
+  currentUser = summary.user || currentUser
+  counts = summary.counts || counts
   listPage = data;
   state.pageNo = data.page;
   state.pageSize = data.size;
@@ -186,6 +188,7 @@ function showApp(){
   render();
 }
 function showLogin(){
+  renderVersion++
   ui.editor=null
   currentUser = null
   ui.user = ''
@@ -208,29 +211,23 @@ export const NAV = [
 ];
 function setTitle(t){ ui.title=t }
 
-function fitListTable(){
-  const panel = document.querySelector('.list-panel');
-  if(!panel) return;
-  const card = panel.querySelector('.card');
-  const op = panel.querySelector('th.col-op');
-  if(op) panel.style.setProperty('--op-width', Math.ceil(op.getBoundingClientRect().width) + 'px');
-  const fits = !card || card.scrollWidth <= card.clientWidth + 1;
-  panel.classList.toggle('table-fits', fits);
-}
 async function render(){
+  const version = ++renderVersion
   if(!currentUser) return;
   if(state.page==='demand' || state.page==='abnormal' || state.page==='issue'){
-    await loadCounts();
-    await loadList();
+    await loadList(version);
+    if(version !== renderVersion) return
   }
   ui.counts = counts;
   if(state.page==='demand') renderDemandList();
   else if(state.page==='detail'){
     try{
       const data = await api('/api/demands/'+encodeURIComponent(state.detailId));
+      if(version !== renderVersion) return
       detailDemand = data.demand;
       renderDetail();
     }catch(e){
+      if(version !== renderVersion) return
       toast(e.message || '需求单不存在');
       state.page = 'demand';
       state.detailId = null;
@@ -239,9 +236,8 @@ async function render(){
   }
   else if(state.page==='abnormal') renderAbnormal();
   else if(state.page==='issue') renderIssue();
-  else if(state.page==='stat') await renderStat();
-  await nextTick();
-  fitListTable();
+  else if(state.page==='stat') await renderStat(version);
+
 }
 
 function showList(kind,title,rows){
@@ -361,9 +357,9 @@ function renderDetail(){
   `;
 }
 
-async function renderStat(){
+async function renderStat(version){
   const data = await api('/api/stats')
-  if(state.page !== 'stat') return
+  if(version !== renderVersion || state.page !== 'stat') return
   setTitle('统计分析')
   ui.stats = data
   ui.list = null
@@ -697,7 +693,7 @@ listen(document,'keydown', e=>{
   if(e.key==='Enter' && e.target.id==='pageJump') $('btnJump').click();
   if(e.key==='Enter' && e.target.id==='kw') $('btnSearch').click();
 });
-listen(window,'resize', fitListTable);
+
 
 ;(async function boot(){
   try{

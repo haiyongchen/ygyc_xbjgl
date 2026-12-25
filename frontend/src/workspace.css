@@ -81,6 +81,11 @@ button:focus-visible {
 }
 .nav .cnt,
 .chip-n {
+  flex: none;
+  min-width: calc(4ch + 14px);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
   margin-left: auto;
   background: #edf1f8;
   color: #526683;
@@ -161,6 +166,7 @@ button:focus-visible {
   border-bottom: 1px solid var(--line);
 }
 .filter-bar .tabs button {
+  flex: none;
   color: var(--sub);
   display: flex;
   gap: 7px;
@@ -289,8 +295,36 @@ textarea:focus,
   font-size: 15px;
   color: var(--text);
 }
-.btn[data-del] {
-  color: #ab4855;
+.row-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 0 6px;
+  min-height: 32px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #065ce6;
+  font-size: 14px;
+  font-weight: 500;
+}
+.row-action svg {
+  width: 15px;
+  height: 15px;
+  stroke-width: 2;
+}
+.row-action:is(:hover, :focus-visible) {
+  color: #0049c7;
+  background: #e7f1ff;
+}
+.row-action.remove {
+  color: #d92335;
+}
+.row-action.remove:is(:hover, :focus-visible) {
+  color: #bd1026;
+  background: #ffebef;
+  outline-color: currentColor;
 }
 .pager {
   background: white;
@@ -299,6 +333,19 @@ textarea:focus,
 .pager .btn {
   font-size: 12px;
   padding: 7px 10px;
+}
+.pager > span {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.pager > span:first-child b {
+  display: inline-block;
+  min-width: 4ch;
+  text-align: center;
+}
+.pager > span:nth-of-type(2) {
+  min-width: 8em;
+  text-align: center;
 }
 .pager > span:first-child {
   margin-right: auto;
@@ -568,5 +615,99 @@ textarea:focus,
   }
   .dialog .ft {
     padding: 11px 24px;
+  }
+}
+
+/* Keep switching controls outside the scrollable result area. */
+.app:has(.list-panel, .stat-page) {
+  display: flex;
+  height: 100dvh;
+  min-height: 650px;
+}
+@media (max-width: 960px) {
+  .app:has(.list-panel, .stat-page) {
+    flex-direction: column;
+    min-height: 760px;
+  }
+}
+.main:has(.list-panel, .stat-page) {
+  min-height: 0;
+}
+.content:has(> .list-panel, > .stat-page) {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.list-panel,
+.stat-page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.list-panel > .filter-bar,
+.list-panel > .pager,
+.stat-page > .tabs {
+  flex: none;
+}
+.list-panel > .card,
+.stat-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  overflow-anchor: none;
+}
+.stat-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.stat-body > * {
+  flex: none;
+}
+.list-panel table {
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.list-panel thead th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+}
+.list-panel thead th:is(.col-status, .col-op) {
+  z-index: 4;
+}
+.list-panel tbody td:not(.col-op, .col-status) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: none;
+}
+.list-panel .empty {
+  position: sticky;
+  left: 0;
+  height: auto;
+  min-height: 118px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  box-sizing: border-box;
+  height: calc(100% - 48px);
+}
+@media (max-width: 620px) {
+  .list-panel .col-status {
+    position: static;
+  }
+  .list-panel thead .col-status {
+    position: sticky;
+    right: auto;
+  }
+  .list-panel .pager {
+    gap: 8px;
+    padding: 10px;
   }
 }

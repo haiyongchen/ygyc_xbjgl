@@ -1,6 +1,14 @@
 <script setup>
-import { Search, Plus, Files, X } from '@lucide/vue'
-import { computed } from 'vue'
+import {
+  Search,
+  Plus,
+  Files,
+  X,
+  FolderOpen,
+  Trash2,
+  SquarePen,
+} from '@lucide/vue'
+import { computed, ref, watch } from 'vue'
 import { state, TYPES } from '../operations'
 const props = defineProps({ kind: String, rows: Array, page: Object })
 const configs = {
@@ -98,6 +106,22 @@ const configs = {
   ],
 }
 const [unit, createId, action, , headers, fields] = configs[props.kind]
+// Reserve a predictable width for every field, including when there are no rows.
+const widths = {
+  demand: [152, 114, 126, 132, 200, 140, 108, 108, 82, 92, 144],
+  abnormal: [204, 114, 142, 182, 110, 112, 106, 106, 96, 86, 114, 92],
+  issue: [94, 118, 172, 200, 188, 148, 106, 106, 118, 94, 92],
+}[props.kind]
+const tableWidth = widths.reduce((total, width) => total + width, 0)
+const actionsWidth = widths.at(-1)
+const card = ref(null)
+watch(
+  () => props.page,
+  () => {
+    if (card.value) card.value.scrollTop = 0
+  },
+  { flush: 'post' },
+)
 const colors = {
   报价中: 'orange',
   已选定: 'blue',
@@ -178,8 +202,25 @@ function clearSearch() {
         </div>
       </div>
     </div>
-    <div class="card">
-      <table :class="{ 'issue-table': kind === 'issue' }">
+    <div class="card" ref="card" :style="{ '--op-width': actionsWidth + 'px' }">
+      <table
+        :style="{ minWidth: tableWidth + 'px' }"
+        :class="{ 'issue-table': kind === 'issue' }"
+      >
+        <colgroup>
+          <col
+            v-for="(width, i) in widths"
+            :key="i"
+            :style="{
+              width:
+                i === fields.length
+                  ? 'var(--op-width)'
+                  : 'calc((100% - var(--op-width)) * ' +
+                    width / (tableWidth - actionsWidth) +
+                    ')',
+            }"
+          />
+        </colgroup>
         <thead>
           <tr>
             <th
@@ -214,37 +255,37 @@ function clearSearch() {
               <template v-else>{{ value(row, key) }}</template>
             </td>
             <td class="col-op">
-              <template v-if="demand"
-                ><button class="btn link" :data-open="row.id">打开</button>
-                <button class="btn link" :data-del="row.id">
-                  删除
-                </button></template
-              >
-              <button
-                v-else-if="kind === 'abnormal'"
-                class="btn link"
-                :data-ab="row.id"
-              >
-                处理
-              </button>
-              <button v-else class="btn link" :data-is="row.id">处理</button>
-            </td>
-          </tr>
-          <tr v-if="!rows.length">
-            <td :colspan="fields.length + 1" class="empty">
-              <Files :size="36" stroke-width="1.4" /><strong
-                >暂无{{ unit }}记录</strong
-              ><span>{{
-                state.kw ||
-                state.mineOnly ||
-                (demand && state.typeFilter !== '全部')
-                  ? '可以尝试更换筛选条件'
-                  : '点击右上角「' + action + '」开始登记'
-              }}</span>
+              <div class="row-actions">
+                <template v-if="demand">
+                  <button class="row-action" :data-open="row.id">
+                    <FolderOpen aria-hidden="true" />打开
+                  </button>
+                  <button class="row-action remove" :data-del="row.id">
+                    <Trash2 aria-hidden="true" />删除
+                  </button>
+                </template>
+                <button
+                  v-else
+                  class="row-action"
+                  :data-ab="kind === 'abnormal' ? row.id : undefined"
+                  :data-is="kind === 'issue' ? row.id : undefined"
+                >
+                  <SquarePen aria-hidden="true" />处理
+                </button>
+              </div>
             </td>
           </tr>
         </tbody>
       </table>
+      <div v-if="!rows.length" class="empty" role="status">
+        <Files :size="36" stroke-width="1.4" /><strong
+          >暂无{{ unit }}记录</strong
+        ><span>{{
+          state.kw || state.mineOnly || (demand && state.typeFilter !== '全部')
+            ? '可以尝试更换筛选条件'
+            : '点击右上角「' + action + '」开始登记'
+        }}</span>
+      </div>
     </div>
     <div class="pager">
       <span
